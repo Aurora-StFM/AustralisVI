@@ -460,6 +460,7 @@ class Settings:
     mouse_sens: float = 1.0
     mouse_invert_y: bool = False
     game_dir: str = ""  # the game's folder (its own files); empty: game/ beside Valhalla
+    series_s: bool = False  # the game sees an Xbox Series S (less memory, its lighter picture), not an X
     runner: str = runners.BUILTIN  # which larp PLAY starts: the built-in one, or another's folder (runners.py)
     runner_folders: list = field(default_factory=list)  # runner folders added by hand
     runner_env: dict = field(default_factory=dict)  # a runner's folder: the player's own switches for it
@@ -839,6 +840,8 @@ def game_values(s: Settings) -> list[tuple[Path, dict[str, str], str | None]]:
         "display_mode": "borderless" if s.fullscreen else "windowed",
         "controls": "mnk" if s.keyboard_mouse else "pad",
         "prompts": dict(BUTTON_ICONS).get(s.button_icons, "xbox"),
+        # (larp reads it at start unless the command line names a console: run.sh names none.)
+        "console": "series-s" if s.series_s else "series-x",
         SYNCED: "1",
     }
     controls = {"sensitivity": f"{mouse_range(s.mouse_sens):g}", "invert_y": "1" if s.mouse_invert_y else "0"}
@@ -907,6 +910,8 @@ def from_game(s: Settings) -> bool:
         icons = {v: k for k, v in BUTTON_ICONS}.get(m.get("prompts", "auto"))
         if icons:
             s.button_icons = icons
+        if m.get("console") in ("series-s", "series-x"):
+            s.series_s = m["console"] == "series-s"
     c = ini_values(CONTROLS_INI)
     try:
         if "sensitivity" in c:
@@ -1032,6 +1037,12 @@ def runner_env(s: Settings, r: runners.Runner, base: dict[str, str]) -> dict[str
             env.pop(k, None)
     env.update(runners.extra_env(s.runner_env.get(r.key, "")))
     return env
+
+
+def runner_command(s: Settings, r: runners.Runner) -> list[str]:
+    """A runner's start: its run.sh with the game's folder, and Series S when chosen (its run.sh hands
+    what follows the game to larp.exe, as series-s.cmd does on Windows)."""
+    return ["bash", str(r.script()), str(s.game_path())] + (["--console", "series-s"] if s.series_s else [])
 
 
 def runner_ready(r: runners.Runner) -> bool:
@@ -1877,6 +1888,12 @@ def run_window() -> int:
                      self.stats_style)
             self.hw_log = Toggle()
             rows.add("Hardware log", "GPU and CPU once a second, beside the game's log.", self.hw_log)
+            rows = group(v, "Console")
+            self.series_s = Toggle()
+            rows.add("Series S mode", "The game sees an Xbox Series S instead of a Series X: it uses the Series S's "
+                     "lighter picture and less memory. For cards of 6 to 12 GB, and when frames matter more than "
+                     "detail. The game's own settings menu (System) changes it too. With every runner; it takes "
+                     "effect at the next start.", self.series_s)
             v.addStretch(1)
             self.stack.addWidget(area)
 
@@ -2126,7 +2143,7 @@ def run_window() -> int:
         def toggles(self) -> list:
             return [self.fullscreen, self.fsr4, self.frame_generation,
                     self.stats_overlay, self.hw_log,
-                    self.keyboard_mouse, self.mouse_invert_y]
+                    self.keyboard_mouse, self.mouse_invert_y, self.series_s]
 
         def connect_changes(self) -> None:
             for w in (self.resolution, self.frame_cap, self.upscaler, self.fsr_quality, self.fg_kind, self.button_icons,
@@ -2151,6 +2168,7 @@ def run_window() -> int:
             self.stats_overlay.setChecked(s.stats_overlay)
             self.stats_style.setCurrentIndex(max(0, self.stats_style.findData(stats_style(s)[0])))
             self.hw_log.setChecked(s.hw_log)
+            self.series_s.setChecked(s.series_s)
             self.keyboard_mouse.setChecked(s.keyboard_mouse)
             self.button_icons.setCurrentIndex(max(0, self.button_icons.findData(s.button_icons)))
             self.mouse_sens.setValue(int(round(s.mouse_sens * 100)))
@@ -2173,6 +2191,7 @@ def run_window() -> int:
             s.stats_overlay = self.stats_overlay.isChecked()
             s.stats_style = self.stats_style.currentData()
             s.hw_log = self.hw_log.isChecked()
+            s.series_s = self.series_s.isChecked()
             s.keyboard_mouse = self.keyboard_mouse.isChecked()
             s.button_icons = self.button_icons.currentData()
             s.mouse_sens = self.mouse_sens.value() / 100
@@ -2193,7 +2212,7 @@ def run_window() -> int:
             up = f"FSR {s.fsr_quality}" if s.upscaler == "fsr" else "GAME UPSCALER"
             chips = [s.resolution, up.upper(),
                      "FRAME GENERATION" if s.upscaler == "fsr" and s.frame_generation else "NO FRAME GENERATION",
-                     "SERIES X", s.frame_cap.upper(), current_runner(s).name.upper()]
+                     "SERIES S" if s.series_s else "SERIES X", s.frame_cap.upper(), current_runner(s).name.upper()]
             for c, text in zip(self.chip_labels, chips):
                 c.setText(text)
             custom = s.preset == "Custom" and s.base_preset in PRESETS
@@ -2307,7 +2326,7 @@ def run_window() -> int:
             except OSError:
                 said = subprocess.DEVNULL
             try:
-                self.game = subprocess.Popen(["bash", str(r.script()), str(self.s.game_path())], cwd=r.folder, env=env,
+                self.game = subprocess.Popen(runner_command(self.s, r), cwd=r.folder, env=env,
                                              stdout=said, stderr=subprocess.STDOUT, start_new_session=True)
             except OSError as e:
                 log(f"{r.name}'s start script did not start: {e}")
@@ -2409,7 +2428,7 @@ def run_window() -> int:
                 parts = [s.resolution,
                          (f"FSR {s.fsr_quality}" if s.upscaler == "fsr" else "Game upscaler"),
                          ("Frame generation" if s.upscaler == "fsr" and s.frame_generation else None),
-                         "Series X", s.frame_cap]
+                         "Series S" if s.series_s else "Series X", s.frame_cap]
                 if getattr(self, "last_session_text", None) is None:
                     self.last_session_text = last_session(LOG_FILE) or ""
                 self.status.setText("Ready" + (f"  ·  {self.last_session_text}" if self.last_session_text else ""))
@@ -2717,6 +2736,12 @@ def selftest() -> int:
     assert main_card(0.5, smi) == ("nvidia", 8188 / 1024) and main_card(0.0, smi)[0] == "nvidia"
     assert main_card(16.0, smi) == ("amd", 16.0) and main_card(12.0, []) == ("amd", 12.0)
     assert main_card(0.5, [("NVIDIA (lspci)", 0.0)])[0] == "nvidia"
+    rel = runners.Runner("/x/Larp", "LarpCity", "release", Path("/x/Larp"))
+    assert runner_command(Settings(series_s=True), rel)[-2:] == ["--console", "series-s"]
+    assert "--console" not in runner_command(Settings(), rel)
+    menu = dict(next(v for p, v, _ in game_values(Settings(series_s=True)) if p == MENU_FILE))
+    assert menu["console"] == "series-s" and dict(next(v for p, v, _ in game_values(Settings()) if p == MENU_FILE))["console"] == "series-x"
+    assert all("series_s" not in v for v in PRESETS.values()) and apply_preset(Settings(series_s=True), "Smooth").series_s
     gone = current_runner(Settings(runner="/nowhere/Larp"))
     assert not gone.builtin and gone.problem() == "its folder is gone"
     s = apply_preset(Settings(), "Smooth")
@@ -2811,6 +2836,13 @@ def selftest() -> int:
         # A value the launcher does not offer (the game's ultra quality) leaves the launcher's.
         set_ini_values(GAME_SETTINGS, {"upscaler_mode": "ultra quality"})
         assert not from_game(c) and c.fsr_quality == "Balanced"
+        # Series S: written for larp to read at start, and read back when the game's menu changed it,
+        # without making the preset Custom (it is no preset's).
+        to_game(apply_preset(Settings(series_s=True), "Smooth"))
+        assert ini_values(MENU_FILE)["console"] == "series-s"
+        set_ini_values(MENU_FILE, {"console": "series-x"})
+        d2 = apply_preset(Settings(series_s=True), "Smooth")
+        assert from_game(d2) and not d2.series_s and d2.preset == "Smooth"
     # The keys file: made from the example on a first start, not from the mouse values alone; an
     # earlier launcher's file of the mouse values alone made whole, its values kept; a player's own kept.
     with tempfile.TemporaryDirectory() as d:
