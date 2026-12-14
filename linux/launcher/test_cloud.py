@@ -109,11 +109,40 @@ def go(app):
         settle(lambda: said[-1].startswith("Restored"))
     assert said[-1].startswith("Restored"), said[-1]
 
-    # Sync now when all is the same: said so.
+    # Download saves and Upload saves, whatever the PCs did. The same on both: said so.
     with patch.object(QMessageBox, "information", lambda *a, **k: said.append(a[2])):
-        w.cloud_sync()
+        w.cloud_upload()
         settle(lambda: "the same" in said[-1])
-    assert "the same" in said[-1], said[-1]
+        assert "the same" in said[-1], said[-1]
+        # This PC's newer: uploaded.
+        (saves / "slot0.sav").write_bytes(b"here 5")
+        w.cloud_upload()
+        settle(lambda: said[-1].startswith("Uploaded"))
+        assert (root / "current/slot0.sav").read_bytes() == b"here 5"
+        # The Deck's newer: downloaded.
+        deck.download()
+        (other_storage / "slot0.sav").write_bytes(b"deck 6")
+        deck.upload()
+        w.cloud_download()
+        settle(lambda: said[-1].startswith("Downloaded"))
+        assert (saves / "slot0.sav").read_bytes() == b"deck 6"
+        # Uploading over the cloud's newer save: asked first, then done; the cloud's into its history.
+        (other_storage / "slot0.sav").write_bytes(b"deck 7")
+        deck.upload()
+        (saves / "slot0.sav").write_bytes(b"here 7")
+        with patch.object(QMessageBox, "question", lambda *a, **k: said.append(a[2]) or QMessageBox.Yes):
+            w.cloud_upload()
+            settle(lambda: said[-1].startswith("Uploaded"))
+        assert "newer save" in said[-2] and (root / "current/slot0.sav").read_bytes() == b"here 7"
+        # Downloading over this PC's newer save: asked first; "no" leaves it.
+        (saves / "slot0.sav").write_bytes(b"here 8")
+        with patch.object(QMessageBox, "question", lambda *a, **k: said.append(a[2]) or QMessageBox.No):
+            w.cloud_download()
+            settle(idle)
+            settle(secs=0.3)
+        assert "changed since its last sync" in said[-1] and (saves / "slot0.sav").read_bytes() == b"here 8"
+        w.cloud_upload()
+        settle(lambda: said[-1].startswith("Uploaded"))
 
     # Another folder, browsed to: a new one made inside an existing one; PLAY then uploads there, afresh.
     picks = iter(["+  A new folder in here…"])

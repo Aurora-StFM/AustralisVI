@@ -1059,7 +1059,7 @@ def cloud_status(s: Settings) -> str:
     if "base" not in st:
         return f"{s.cloud_remote}: not synced from this PC yet (it is, before the next PLAY)."
     when = time.strftime("%d %b %H:%M", time.localtime(st.get("synced", 0)))
-    pending = " A newer save here is uploaded at the next PLAY or Sync now." if st.get("pending") else ""
+    pending = " A newer save here is uploaded at the next PLAY (or with Upload saves)." if st.get("pending") else ""
     return f"{s.cloud_remote}: synced {when}, the save last uploaded by {st.get('from') or 'this PC'}.{pending}"
 
 
@@ -1884,6 +1884,12 @@ def run_window() -> int:
             rows.add("Frame generation type", "FSR 2x: AMD's, one generated to each real frame. MVFG 3x and 4x: built in, two or three.",
                      self.fg_kind)
             # (larp lights the game with its ray tracing: no stand-in light, no switch.)
+            rows = group(v, "Console")
+            self.series_s = Toggle()
+            rows.add("Series S mode", "The game sees an Xbox Series S instead of a Series X: it uses the Series S's "
+                     "lighter picture and less memory. For cards of 6 to 12 GB, and when frames matter more than "
+                     "detail. The game's own settings menu (System) changes it too. With every runner; it takes "
+                     "effect at the next start.", self.series_s)
             v.addStretch(1)
             self.stack.addWidget(area)
 
@@ -1904,12 +1910,6 @@ def run_window() -> int:
                      self.stats_style)
             self.hw_log = Toggle()
             rows.add("Hardware log", "GPU and CPU once a second, beside the game's log.", self.hw_log)
-            rows = group(v, "Console")
-            self.series_s = Toggle()
-            rows.add("Series S mode", "The game sees an Xbox Series S instead of a Series X: it uses the Series S's "
-                     "lighter picture and less memory. For cards of 6 to 12 GB, and when frames matter more than "
-                     "detail. The game's own settings menu (System) changes it too. With every runner; it takes "
-                     "effect at the next start.", self.series_s)
             v.addStretch(1)
             self.stack.addWidget(area)
 
@@ -1969,10 +1969,14 @@ def run_window() -> int:
             cell = QWidget()
             ch = QHBoxLayout(cell)
             ch.setContentsMargins(0, 0, 0, 0)
-            self.cloud_sync_button = QPushButton("Sync now")
-            self.cloud_sync_button.setObjectName("ghost")
-            self.cloud_sync_button.clicked.connect(lambda: self.cloud_sync())
-            ch.addWidget(self.cloud_sync_button)
+            self.cloud_down_button = QPushButton("Download saves")
+            self.cloud_down_button.setObjectName("ghost")
+            self.cloud_down_button.clicked.connect(self.cloud_download)
+            ch.addWidget(self.cloud_down_button)
+            self.cloud_up_button = QPushButton("Upload saves")
+            self.cloud_up_button.setObjectName("ghost")
+            self.cloud_up_button.clicked.connect(self.cloud_upload)
+            ch.addWidget(self.cloud_up_button)
             self.cloud_restore_button = QPushButton("Restore…")
             self.cloud_restore_button.setObjectName("ghost")
             self.cloud_restore_button.clicked.connect(self.cloud_restore)
@@ -2776,7 +2780,7 @@ def run_window() -> int:
                                            + ". Another folder starts afresh there (the one before is left as it is).")
             for w in (self.cloud_folder_edit, self.cloud_browse_button):
                 w.setEnabled(bool(self.s.cloud_remote) and not self.cloud_busy and not self.game_running)
-            for b in (self.cloud_sync_button, self.cloud_restore_button):
+            for b in (self.cloud_down_button, self.cloud_up_button, self.cloud_restore_button):
                 b.setEnabled(on and not self.cloud_busy and not self.game_running)
             if not self.cloud_busy:
                 self.cloud_line.setText("Cloud saves: " + text if self.s.cloud_remote else "")
@@ -2869,7 +2873,7 @@ def run_window() -> int:
             timer.start(100)
 
         def cloud_sync(self, then=None) -> None:
-            """Before PLAY (`then` starts the game) or at Sync now: the cloud's save down when another PC
+            """Before PLAY (`then` starts the game): the cloud's save down when another PC
             played since, this PC's up when it is newer, a conflict asked about."""
             c = cloud_saves(self.s)
             if c is None or self.cloud_busy:
@@ -2923,6 +2927,66 @@ def run_window() -> int:
 
             self.cloud_job("checking", c.decide, decided)
 
+        def cloud_download(self) -> None:
+            """Download saves: the cloud's save onto this PC, whatever the PCs did. This PC's is backed up
+            first, and when it changed since the last sync also put into the cloud's history (asked first)."""
+            c = cloud_saves(self.s)
+            if c is None or self.cloud_busy:
+                return
+
+            def decided(d: cloudsave.Decision | None, error: Exception | None) -> None:
+                if error:
+                    QMessageBox.warning(self, APP, f"The cloud saves could not be reached:\n\n{error}")
+                    return
+                if d.remote is None:
+                    QMessageBox.information(self, APP, "The cloud has no save yet.")
+                    return
+                if d.action == "nothing" and cloudsave.same(d.local, d.remote.get("files")):
+                    QMessageBox.information(self, APP, "The save here and in the cloud are the same.")
+                    return
+                newer_here = d.action in ("upload", "conflict")
+                if newer_here and QMessageBox.question(
+                        self, APP, "This PC's save changed since its last sync, and downloading replaces it with the "
+                        f"cloud's (uploaded by {d.remote.get('device')} on {d.remote.get('time')}).\n\nThis PC's is "
+                        "not lost: it goes into the cloud's earlier saves (Restore) and this PC's backups.\n\n"
+                        "Download anyway?") != QMessageBox.Yes:
+                    return
+                self.cloud_job("downloading the save", (lambda: c.resolve("cloud")) if newer_here else c.download,
+                               lambda _r, e: QMessageBox.warning(self, APP, f"The save could not be downloaded:\n\n{e}") if e
+                               else QMessageBox.information(self, APP, f"Downloaded: the save {d.remote.get('device')} "
+                                                            f"uploaded on {d.remote.get('time')}."))
+
+            self.cloud_job("checking", c.decide, decided)
+
+        def cloud_upload(self) -> None:
+            """Upload saves: this PC's save into the cloud, whatever the PCs did; the cloud's goes into its
+            history (asked first when it is newer than this PC's last sync)."""
+            c = cloud_saves(self.s)
+            if c is None or self.cloud_busy:
+                return
+
+            def decided(d: cloudsave.Decision | None, error: Exception | None) -> None:
+                if error:
+                    QMessageBox.warning(self, APP, f"The cloud saves could not be reached:\n\n{error}")
+                    return
+                if not d.local:
+                    QMessageBox.information(self, APP, "There is no save on this PC to upload.")
+                    return
+                if d.remote is not None and cloudsave.same(d.local, d.remote.get("files")):
+                    QMessageBox.information(self, APP, "The save here and in the cloud are the same.")
+                    return
+                newer_there = d.action in ("download", "conflict")
+                if newer_there and QMessageBox.question(
+                        self, APP, f"The cloud has a newer save (uploaded by {d.remote.get('device')} on "
+                        f"{d.remote.get('time')}), and uploading replaces it with this PC's.\n\nThe cloud's is not "
+                        "lost: it goes into the cloud's earlier saves (Restore).\n\nUpload anyway?") != QMessageBox.Yes:
+                    return
+                self.cloud_job("uploading the save", lambda: c.upload(force=True),
+                               lambda _r, e: QMessageBox.warning(self, APP, f"The save could not be uploaded:\n\n{e}") if e
+                               else QMessageBox.information(self, APP, "Uploaded: this PC's save is the cloud's now."))
+
+            self.cloud_job("checking", c.decide, decided)
+
         def ask_conflict(self, d: "cloudsave.Decision") -> str | None:
             """Both saves changed: which is kept ("local" or "cloud"), or None."""
             st = cloud_saves(self.s).state()
@@ -2959,7 +3023,7 @@ def run_window() -> int:
                 if error:
                     c.mark_pending()
                     self.cloud_line.setText(f"Cloud saves: the save could not be uploaded ({error}). It is, at the "
-                                            "next PLAY or Sync now.")
+                                            "next PLAY, or with Upload saves.")
                     return
                 if d.action == "conflict":
                     keep = self.ask_conflict(d)

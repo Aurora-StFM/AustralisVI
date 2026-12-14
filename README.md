@@ -177,7 +177,8 @@ saves go into `saves/7952987A/` in that folder. A remote set up on one PC can be
 | **Another PC is still playing** | PLAY says so (it started and has not uploaded since) and asks before starting here. |
 | **No network** | PLAY asks, and the game can start anyway; the save is uploaded at the next sync that reaches the cloud. |
 
-**Restore…** brings back one of the cloud's last 10 saves (the current one goes into the history, so that can be
+**Download saves** and **Upload saves** do one of them by hand, whatever the PCs did (asking first when that
+replaces a newer save; the replaced one is kept). **Restore…** brings back one of the cloud's last 10 saves (the current one goes into the history, so that can be
 undone too); this PC's saves replaced by a download are also kept, in `~/.local/share/larp-linux/cloud-backups`.
 Nothing is synced while the game runs. What goes up is the title's save folder (shared by all runners) without
 its `settings/` folder: the game's picture and options stay each PC's own. Choosing another folder starts
@@ -231,8 +232,8 @@ container, which does not nest well in distrobox's.
 | Page | What is there |
 |---|---|
 | **PLAY** | The presets, the one suggested for your card, what is missing, PLAY and STOP |
-| **GRAPHICS** | Resolution, full screen, frame cap, upscaler and its quality, FSR 4, frame generation and its type |
-| **PERFORMANCE** | The stats box and its style, the hardware log, **Series S mode** |
+| **GRAPHICS** | Resolution, full screen, frame cap, upscaler and its quality, FSR 4, frame generation and its type, **Series S mode** |
+| **PERFORMANCE** | The stats box and its style, the hardware log |
 | **SYSTEM** | The runner, cloud saves, the game's folder (with **Find it**), and what was found on this PC |
 | **TOOLS** | Get the DLLs, Update AustralisVI, Clear caches, the logs, and **Copy a report** |
 | **CONTROLS** | Keyboard and mouse, button icons, mouse sensitivity, your own keys |
