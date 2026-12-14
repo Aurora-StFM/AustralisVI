@@ -332,9 +332,7 @@ def last_session(log_path: Path) -> str | None:
     rates.sort()
     played = f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}" if secs >= 3600 else f"{secs // 60}:{secs % 60:02d}"
     return f"Last time: {played} played, median {rates[len(rates) // 2]:.0f} fps real"
-# The title's own key art and logo, read from its folder when the window opens.
-def key_art(game_dir: Path) -> list[Path]:
-    return [game_dir / "xbs_splash.png", game_dir / "xbs_logo_480.png"]
+
 
 # 3440x1440 (21:9) and 5120x1440 (32:9): larp's native ultrawide output (game build 1.0.2.1), the
 # picture as wide as the screen, the interface across its width and the movies kept 16:9 (`larp run`).
@@ -1423,9 +1421,8 @@ def run_window() -> int:
         a green aurora hanging from the top edge down to a curve that falls to the left, and a violet
         one over it down to a curve that dips in the middle, each fading towards the top along the
         icon's tilted gradients. The curves sway and their waves travel along them, the bands' light
-        breathes a little, and all of it follows the mouse a little. On the PLAY page
-        the title's key art, when its folder has one, rises faded from the bottom; the settings pages
-        darken the sky. While the game runs it stands still."""
+        breathes a little, and all of it follows the mouse a little. Nothing of the game is shown in it.
+        The settings pages darken the sky; while the game runs it stands still."""
 
         ORIGIN, SIZE = 33.86, 432.28  # the icon's square
         SWAY = 24.0  # icon units the curves' points rise and fall, at most
@@ -1434,43 +1431,13 @@ def run_window() -> int:
 
         def __init__(self) -> None:
             super().__init__()
-            self.art = QPixmap()
-            self.faded = QPixmap()
-            self.faded_size = (0, 0)
             self.dim = 0.0
             self.paused = False
             self.offset = [0.0, 0.0]
             self.started = time.time()
-            self.load_art(Settings.load().game_path())
             self.timer = QTimer(self)
             self.timer.timeout.connect(self.step)
             self.timer.start(40)
-
-        def load_art(self, game_dir: Path) -> None:
-            """The key art of the game in `game_dir`; again when the folder is chosen."""
-            self.art = next((QPixmap(str(p)) for p in key_art(game_dir) if p.exists()), QPixmap())
-            self.faded_size = (0, 0)
-            self.update()
-
-        def faded_art(self) -> "QPixmap":
-            """The key art over the window's lower part, fading out towards the top (made once a size)."""
-            w, h = self.width(), self.height()
-            if self.art.isNull() or self.faded_size == (w, h):
-                return self.faded
-            self.faded_size = (w, h)
-            art = self.art.scaled(w, h, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-            out = QPixmap(w, h)
-            out.fill(Qt.transparent)
-            p = QPainter(out)
-            p.drawPixmap(int((w - art.width()) / 2), int(h - art.height()), art)
-            p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-            mask = QLinearGradient(0, h * 0.35, 0, h)
-            mask.setColorAt(0, QColor(0, 0, 0, 0))
-            mask.setColorAt(1, QColor(0, 0, 0, 110))
-            p.fillRect(0, 0, w, h, mask)
-            p.end()
-            self.faded = out
-            return out
 
         def step(self) -> None:
             if not self.isVisible() or self.paused:
@@ -1544,10 +1511,6 @@ def run_window() -> int:
             p.fillPath(self.band([(466.14, 179.246), (301.654, 191.674), (228.842, 137.216), (33.86, 143.386)], t, 2.4), brush)
             p.setOpacity(1.0)
             p.restore()
-            if self.dim < 0.3 and not self.art.isNull():
-                p.setOpacity(1.0 - self.dim / 0.3)
-                p.drawPixmap(0, 0, self.faded_art())
-                p.setOpacity(1.0)
             if self.dim:
                 p.fillRect(self.rect(), QColor(0, 3, 26, int(255 * self.dim)))
 
@@ -2545,7 +2508,6 @@ def run_window() -> int:
             self.s.game_dir = chosen
             self.s.save()
             self.game_label.setText(chosen)
-            self.backdrop.load_art(self.s.game_path())
             self.refresh()
             return True
 
@@ -2690,7 +2652,6 @@ def run_window() -> int:
             self.s.game_dir = chosen
             self.s.save()
             self.game_label.setText(chosen)
-            self.backdrop.load_art(self.s.game_path())
             self.refresh()
 
         def open_path(self, path: Path) -> None:
