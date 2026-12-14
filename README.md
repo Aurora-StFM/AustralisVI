@@ -14,6 +14,7 @@
   <a href="#install">Install</a> &nbsp;&middot;&nbsp;
   <a href="#runners">Runners</a> &nbsp;&middot;&nbsp;
   <a href="#controller">Controller</a> &nbsp;&middot;&nbsp;
+  <a href="#cloud-saves">Cloud saves</a> &nbsp;&middot;&nbsp;
   <a href="#steam-and-steamos">Steam</a> &nbsp;&middot;&nbsp;
   <a href="#the-launcher">The launcher</a> &nbsp;&middot;&nbsp;
   <a href="#help">Help</a> &nbsp;&middot;&nbsp;
@@ -36,10 +37,10 @@ SlaktarnVI's own larp build and its launcher (presets, setup, logs, the in-game 
 | **NVIDIA** | AustralisVI's own build runs on AMD Radeon only, but other runners need not: on an NVIDIA PC the launcher installs and runs for them, recognises the NVIDIA card (also beside a Radeon built into the processor) and leaves DLSS to the runner. |
 | **Controller** | The whole launcher works with a pad: Xbox, PlayStation, or Steam Input's virtual one. Full screen in SteamOS's Game Mode. |
 | **Series S mode** | One switch to have the game run as an Xbox Series S: its lighter picture and smaller memory budgets, for cards of 6 to 12 GB. With every runner. |
+| **Cloud saves** | Your saves in Google Drive, OneDrive, Dropbox, Nextcloud… through rclone: downloaded before PLAY when another PC played since, uploaded when the game ends, with a history to go back to. |
 | **Its own look** | The icon's night sky and moving aurorae behind everything, the pages in a sidebar, no launcher music. |
 
-**Planned:** an *Add to Steam* button, a *play straight away* mode for Game Mode, and cloud saves (Google Drive
-and others, through rclone).
+**Planned:** an *Add to Steam* button and a *play straight away* mode for Game Mode.
 
 ## Requirements
 
@@ -160,6 +161,32 @@ distrobox enter devbox -- sudo pacman -S --needed cabextract
 distrobox enter devbox -- distrobox-export --bin /usr/bin/cabextract --export-path ~/.local/bin
 ```
 
+## Cloud saves
+
+**SYSTEM, Cloud saves** keeps your saves in an [rclone](https://rclone.org) remote, so every PC you play on has
+the same progress. Set the remote up once per PC with rclone (`rclone config`) or a program for it such as Rclone
+Manager, then choose it there. A remote set up on one PC can be copied to another with rclone's config file
+(`rclone config file` says where it is; it holds the remote's login).
+
+| When | What happens |
+|---|---|
+| **PLAY** | If another PC uploaded a newer save since, it is downloaded first (this PC's is backed up). If this PC's is newer (an earlier upload failed), it goes up. Then the cloud is told this PC plays. |
+| **The game ends** | This PC's save is uploaded if it changed; the cloud's before it moves into its history. |
+| **Both changed** (played on two PCs without syncing between) | You are asked which to keep, with when and where each is from. The other one is not lost: it goes into the history. |
+| **Another PC is still playing** | PLAY says so (it started and has not uploaded since) and asks before starting here. |
+| **No network** | PLAY asks, and the game can start anyway; the save is uploaded at the next sync that reaches the cloud. |
+
+**Restore…** brings back one of the cloud's last 10 saves (the current one goes into the history, so that can be
+undone too); this PC's saves replaced by a download are also kept, in `~/.local/share/larp-linux/cloud-backups`.
+Nothing is synced while the game runs. What goes up is the title's save folder (shared by all runners) without
+its `settings/` folder: the game's picture and options stay each PC's own. In the remote it is the folder
+`AustralisVI/saves/7952987A/`.
+
+rclone itself is not part of AustralisVI: install your distribution's `rclone` package, or on SteamOS put the
+`rclone` program from [rclone's downloads](https://rclone.org/downloads/) (Linux, amd64) in `~/.local/bin`.
+Google Drive needs a client ID of your own since rclone's shared one is being retired; rclone's
+[Google Drive page](https://rclone.org/drive/#making-your-own-client-id) says how.
+
 ## Controller
 
 The launcher works with a game controller as well as with the mouse:
@@ -205,7 +232,7 @@ container, which does not nest well in distrobox's.
 | **PLAY** | The presets, the one suggested for your card, what is missing, PLAY and STOP |
 | **GRAPHICS** | Resolution, full screen, frame cap, upscaler and its quality, FSR 4, frame generation and its type |
 | **PERFORMANCE** | The stats box and its style, the hardware log, **Series S mode** |
-| **SYSTEM** | The runner, the game's folder (with **Find it**), and what was found on this PC |
+| **SYSTEM** | The runner, cloud saves, the game's folder (with **Find it**), and what was found on this PC |
 | **TOOLS** | Get the DLLs, Update AustralisVI, Clear caches, the logs, and **Copy a report** |
 | **CONTROLS** | Keyboard and mouse, button icons, mouse sensitivity, your own keys |
 
@@ -250,6 +277,8 @@ other runners have their own keys (LarpCity: F10 settings, F9 stats).
 | winetricks: `Cannot find cabextract` | Install `cabextract` (on SteamOS from a distrobox, see [Runners](#runners)). |
 | "Proton's folder is not complete" | Move the named folder away and press PLAY again; its `first-start.log` says why Proton stopped. |
 | Buttons pressed in Steam's menus reach the game | Turn Steam Input on for the shortcut (see [Steam and SteamOS](#steam-and-steamos)). |
+| Cloud saves: the remote is not in the list | The launcher asks `rclone listremotes`, with rclone's own config file: run that in a terminal; a program that keeps its own config elsewhere needs its remote added to rclone's (or the file copied there). |
+| Cloud saves: "could not be synced" | No network, or the remote's login expired: `rclone lsd <remote>:` in a terminal says which (and `rclone config reconnect <remote>:` renews a login). |
 | The suggested preset reads the wrong card | `nvidia-smi --query-gpu=name,memory.total --format=csv` should show your NVIDIA card; without `nvidia-smi` the memory is not known. |
 | "not enough free memory" | Close other programs: about 12 GB of RAM must be free. |
 | The first start waits at the menu | The pipelines are being built; the box on screen shows how far. |
@@ -269,12 +298,13 @@ To report a problem, open an [issue](https://github.com/Aurora-StFM/AustralisVI/
 ./linux/setup-build.sh                                              # AustralisVI's own larp, release build
 LARP_HOME=~/australisvi-test GAME_DIR=<game folder> ./linux/run.sh  # start it without the launcher
 python3 -I linux/launcher/valhalla.py --selftest                    # the launcher's checks, no window
-cd linux/launcher && QT_QPA_PLATFORM=offscreen python3 -I test_runners.py   # also test_padnav.py, test_valhalla.py
+cd linux/launcher && QT_QPA_PLATFORM=offscreen python3 -I test_runners.py   # also test_padnav.py, test_cloud.py, test_valhalla.py
+python3 -I linux/launcher/cloudsave.py                              # cloud saves against rclone itself
 ./linux/appimage/build.sh <downloads folder>                        # an AppImage (see the script for its inputs)
 ```
 
 The launcher is `linux/launcher/`: `valhalla.py` (the window), `runners.py` (other larp builds), `gamepad.py`
-(controllers) and `padnav.py` (moving the focus with a pad). larp's own tests are Windows programs too
+(controllers), `padnav.py` (moving the focus with a pad) and `cloudsave.py` (cloud saves). larp's own tests are Windows programs too
 (`cargo xwin test --no-run`) and run under Proton's Wine.
 
 </details>

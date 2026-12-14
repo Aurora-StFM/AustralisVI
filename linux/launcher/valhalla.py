@@ -45,6 +45,7 @@ FIDELITYFX = BASE / "keep" / "fidelityfx"
 # Runners (runners.py): other larp builds PLAY can start, each with a folder of its own here.
 sys.path.insert(0, str(HERE))  # (python3 -I leaves the script's own folder out of the path)
 import runners  # noqa: E402
+import cloudsave  # noqa: E402
 RUNNERS_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "australisvi" / "runners"
 BUILTIN_LOG = LOG_FILE
 
@@ -459,6 +460,8 @@ class Settings:
     mouse_invert_y: bool = False
     game_dir: str = ""  # the game's folder (its own files); empty: game/ beside Valhalla
     series_s: bool = False  # the game sees an Xbox Series S (less memory, its lighter picture), not an X
+    cloud_remote: str = ""  # cloud saves: the rclone remote ("" off; cloudsave.py)
+    cloud_folder: str = "AustralisVI"  # the folder in it
     runner: str = runners.BUILTIN  # which larp PLAY starts: the built-in one, or another's folder (runners.py)
     runner_folders: list = field(default_factory=list)  # runner folders added by hand
     runner_env: dict = field(default_factory=dict)  # a runner's folder: the player's own switches for it
@@ -1035,6 +1038,39 @@ def runner_env(s: Settings, r: runners.Runner, base: dict[str, str]) -> dict[str
             env.pop(k, None)
     env.update(runners.extra_env(s.runner_env.get(r.key, "")))
     return env
+
+
+def cloud_saves(s: Settings) -> cloudsave.CloudSaves | None:
+    """The cloud saves as chosen, or None when off or without rclone."""
+    exe = cloudsave.find_rclone()
+    if not s.cloud_remote or not exe:
+        return None
+    return cloudsave.CloudSaves(cloudsave.Rclone(exe), s.cloud_remote, s.cloud_folder, TITLE, SHARED_SAVES, STORE)
+
+
+def cloud_status(s: Settings) -> str:
+    """The cloud saves' state in a line, from this PC's memory of the last sync (no network)."""
+    if not s.cloud_remote:
+        return "Off: the saves stay on this PC."
+    if not cloudsave.find_rclone():
+        return "rclone is not installed (or not in ~/.local/bin): the saves stay on this PC."
+    c = cloud_saves(s)
+    st = c.state()
+    if "base" not in st:
+        return f"{s.cloud_remote}: not synced from this PC yet (it is, before the next PLAY)."
+    when = time.strftime("%d %b %H:%M", time.localtime(st.get("synced", 0)))
+    pending = " A newer save here is uploaded at the next PLAY or Sync now." if st.get("pending") else ""
+    return f"{s.cloud_remote}: synced {when}, the save last uploaded by {st.get('from') or 'this PC'}.{pending}"
+
+
+def history_label(entry: str) -> str:
+    """"20261214-201455-SteamTower" as "14 Dec 2026 20:14 (UTC), SteamTower"."""
+    try:
+        when = time.strptime(entry[:15], "%Y%m%d-%H%M%S")
+        rest = entry[16:].replace("-not-kept", " (not kept in a conflict)")
+        return time.strftime("%d %b %Y %H:%M (UTC)", when) + f", {rest}"
+    except ValueError:
+        return entry
 
 
 def runner_command(s: Settings, r: runners.Runner) -> list[str]:
@@ -1676,6 +1712,7 @@ def run_window() -> int:
             outer.addLayout(right, 1)
 
             self.game_running = False
+            self.cloud_busy = False  # a cloud saves job runs (cloud_job)
 
             self.build_play()
             self.build_graphics()
@@ -1781,6 +1818,8 @@ def run_window() -> int:
             v.addLayout(row)
             self.checks_line = label("", "rowdesc", True)
             v.addWidget(self.checks_line)
+            self.cloud_line = label("", "rowdesc", True)
+            v.addWidget(self.cloud_line)
             upd = QHBoxLayout()
             self.update_line = label("", "rowdesc", True)
             upd.addWidget(self.update_line)
@@ -1891,6 +1930,29 @@ def run_window() -> int:
                                              "launcher's (they win). Passed from here: window mode, frame cap, FSR on or "
                                              "off, frame generation, controls, button icons, mouse and the stats box; "
                                              "its own F10 menu has the rest.", self.runner_extra)
+            rows = group(v, "Cloud saves")
+            self.cloud_box = QComboBox()
+            self.cloud_box.setMinimumWidth(240)
+            self.cloud_box.activated.connect(self.cloud_remote_chosen)
+            rows.add("Keep the saves in", "An rclone remote (Google Drive, OneDrive, Dropbox, Nextcloud…), set up with "
+                     "rclone or a program for it such as Rclone Manager. The saves go into its folder "
+                     "AustralisVI/saves: downloaded before PLAY when another PC played since, uploaded when the "
+                     "game ends. The game's own settings stay this PC's.", self.cloud_box)
+            cell = QWidget()
+            ch = QHBoxLayout(cell)
+            ch.setContentsMargins(0, 0, 0, 0)
+            self.cloud_sync_button = QPushButton("Sync now")
+            self.cloud_sync_button.setObjectName("ghost")
+            self.cloud_sync_button.clicked.connect(lambda: self.cloud_sync())
+            ch.addWidget(self.cloud_sync_button)
+            self.cloud_restore_button = QPushButton("Restore…")
+            self.cloud_restore_button.setObjectName("ghost")
+            self.cloud_restore_button.clicked.connect(self.cloud_restore)
+            ch.addWidget(self.cloud_restore_button)
+            self.cloud_desc = label("", "rowdesc", True)
+            row = rows.add("Now", "", cell)
+            row.layout().itemAt(0).layout().addWidget(self.cloud_desc)
+            self.fill_cloud_remotes()
             rows = group(v, "The game")
             self.game_label = label(str(self.s.game_path()), "rowdesc")
             cell = QWidget()
@@ -2234,6 +2296,16 @@ def run_window() -> int:
                 return
             self.read_settings()
             self.s.save()
+            if self.cloud_busy:
+                return
+            if cloud_saves(self.s) is not None:
+                # The cloud's save first (cloud_sync), then the game.
+                self.cloud_sync(then=lambda: self.launch(runner))
+                return
+            self.launch(runner)
+
+        def launch(self, runner: runners.Runner) -> None:
+            """The game started, with the chosen runner (play() checked first)."""
             use_runner_log(runner)
             if not runner.builtin:
                 self.play_runner(runner)
@@ -2319,6 +2391,8 @@ def run_window() -> int:
             """The game's script ended: said in the log, and to the user when nobody asked for it."""
             secs = int(time.time() - self.started_at)
             log(f"the game ended after {secs} s, code {code}" + (" (stopped here)" if self.stopping else ""))
+            if cloud_saves(self.s) is not None:
+                self.cloud_upload_after_game()
             # What was changed in the game's own menu shows here too, and is the next game's.
             if from_game(self.s):
                 self.s.save()
@@ -2371,7 +2445,7 @@ def run_window() -> int:
                 self.game = None
                 self.ended(code)
             running = bool(game_pids()) or (self.game is not None and self.game.poll() is None)
-            self.play_button.setEnabled(not running)
+            self.play_button.setEnabled(not running and not self.cloud_busy)
             self.stop_button.setEnabled(running)
             self.game_running = running
             if hasattr(self, "pad"):
@@ -2624,6 +2698,11 @@ def run_window() -> int:
 
         def closeEvent(self, event: object) -> None:
             """Closing stops a Tools job that is still running: said first, and the job's end is not acted on."""
+            if self.cloud_busy and QMessageBox.question(
+                    self, APP, "The cloud saves are being synced. Closing now can leave the cloud's copy half "
+                    "updated (it is put right at the next sync, and nothing on this PC is lost).\n\nClose anyway?") != QMessageBox.Yes:
+                event.ignore()
+                return
             if self.tool is not None and self.tool.state() != QProcess.NotRunning:
                 if QMessageBox.question(self, APP, "A job in Tools is still running. Closing the launcher "
                                         "stops it, and it starts over the next time.\n\nClose anyway?") != QMessageBox.Yes:
@@ -2635,6 +2714,206 @@ def run_window() -> int:
                 self.tool.kill()
                 self.tool.waitForFinished(3000)
             event.accept()
+
+        # Cloud saves (cloudsave.py). rclone talks to the network, so its steps run beside the window
+        # (cloud_job) and PLAY waits for them.
+        def fill_cloud_remotes(self) -> None:
+            self.cloud_box.blockSignals(True)
+            self.cloud_box.clear()
+            self.cloud_box.addItem("Off (this PC only)", "")
+            exe = cloudsave.find_rclone()
+            remotes: list[str] = []
+            if exe:
+                try:
+                    remotes = cloudsave.Rclone(exe).remotes()
+                except cloudsave.CloudError as e:
+                    log(f"cloud saves: {e}")
+            for r in remotes:
+                self.cloud_box.addItem(r, r)
+            if self.s.cloud_remote and self.s.cloud_remote not in remotes:
+                self.cloud_box.addItem(f"{self.s.cloud_remote} (not in rclone's remotes)", self.s.cloud_remote)
+            self.cloud_box.setCurrentIndex(max(0, self.cloud_box.findData(self.s.cloud_remote)))
+            self.cloud_box.setEnabled(exe is not None)
+            self.cloud_box.blockSignals(False)
+            self.show_cloud()
+
+        def show_cloud(self) -> None:
+            on = cloud_saves(self.s) is not None
+            text = cloud_status(self.s)
+            self.cloud_desc.setText(text)
+            for b in (self.cloud_sync_button, self.cloud_restore_button):
+                b.setEnabled(on and not self.cloud_busy and not self.game_running)
+            if not self.cloud_busy:
+                self.cloud_line.setText("Cloud saves: " + text if self.s.cloud_remote else "")
+                self.cloud_line.setVisible(bool(self.s.cloud_remote))
+
+        def cloud_remote_chosen(self, index: int) -> None:
+            self.s.cloud_remote = self.cloud_box.itemData(index) or ""
+            self.s.save()
+            log(f"cloud saves: {self.s.cloud_remote or 'off'}")
+            self.show_cloud()
+
+        def cloud_job(self, what: str, fn, done) -> None:
+            """`fn` run beside the window; `done(result, error)` called in it afterwards."""
+            import threading
+            self.cloud_busy = True
+            self.cloud_line.setText(f"Cloud saves: {what}…")
+            self.cloud_line.show()
+            self.play_button.setEnabled(False)
+            self.show_cloud()
+            box: dict = {}
+
+            def work() -> None:
+                try:
+                    box["result"] = fn()
+                except Exception as e:  # noqa: BLE001 (any failure is said, none ends the launcher)
+                    box["error"] = e
+
+            thread = threading.Thread(target=work, daemon=True)
+            thread.start()
+            timer = QTimer(self)
+
+            def poll() -> None:
+                if thread.is_alive():
+                    return
+                timer.stop()
+                timer.deleteLater()
+                self.cloud_busy = False
+                error = box.get("error")
+                log(f"cloud saves: {what}: " + (f"failed: {error}" if error else "done"))
+                done(box.get("result"), error)
+                self.show_cloud()
+                self.tick()
+
+            timer.timeout.connect(poll)
+            timer.start(100)
+
+        def cloud_sync(self, then=None) -> None:
+            """Before PLAY (`then` starts the game) or at Sync now: the cloud's save down when another PC
+            played since, this PC's up when it is newer, a conflict asked about."""
+            c = cloud_saves(self.s)
+            if c is None or self.cloud_busy:
+                if then is not None and c is None:
+                    then()
+                return
+
+            def failed(error: Exception) -> None:
+                if then is None:
+                    QMessageBox.warning(self, APP, f"The cloud saves could not be synced:\n\n{error}")
+                elif QMessageBox.question(self, APP, f"The cloud saves could not be synced:\n\n{error}\n\nPlay anyway? "
+                                          "This PC's save is uploaded when the game ends, or at the next sync that "
+                                          "reaches the cloud.") == QMessageBox.Yes:
+                    then()
+
+            def started(_r: object, error: Exception | None) -> None:
+                if then is not None:
+                    then()
+
+            def synced(_r: object, error: Exception | None) -> None:
+                if error:
+                    failed(error)
+                elif then is not None:
+                    # (The mark that this PC plays: another PC that starts is told.)
+                    self.cloud_job("telling the other PCs this one plays", c.mark_playing, started)
+
+            def decided(d: cloudsave.Decision | None, error: Exception | None) -> None:
+                if error:
+                    failed(error)
+                    return
+                if then is not None and d.playing_elsewhere:
+                    pe = d.playing_elsewhere
+                    if QMessageBox.question(self, APP, f"{pe.get('device')} started the game ({pe.get('since')}) and has "
+                                            "not uploaded its save since. If it is still playing there, or ended without "
+                                            "uploading, that progress is not in the cloud yet.\n\nPlay here anyway?") != QMessageBox.Yes:
+                        return
+                if d.action == "download":
+                    self.cloud_job("downloading the save " + (f"from {d.remote.get('device')}" if d.remote else ""),
+                                   c.download, synced)
+                elif d.action == "upload":
+                    self.cloud_job("uploading this PC's save", c.upload, synced)
+                elif d.action == "conflict":
+                    keep = self.ask_conflict(d)
+                    if keep is not None:
+                        self.cloud_job("keeping " + ("this PC's save" if keep == "local" else "the cloud's save"),
+                                       lambda: c.resolve(keep), synced)
+                else:
+                    synced(None, None)
+                    if then is None:
+                        QMessageBox.information(self, APP, "The save here and in the cloud are the same.")
+
+            self.cloud_job("checking", c.decide, decided)
+
+        def ask_conflict(self, d: "cloudsave.Decision") -> str | None:
+            """Both saves changed: which is kept ("local" or "cloud"), or None."""
+            st = cloud_saves(self.s).state()
+            theirs = f"uploaded by {d.remote.get('device')} on {d.remote.get('time')}" if d.remote else "?"
+            mine = ("This PC has saves of its own, and has not synced with the cloud before." if d.first else
+                    "This PC's save changed since its last sync (" +
+                    time.strftime("%d %b %H:%M", time.localtime(st.get("synced", 0))) + ").")
+            box = QMessageBox(self)
+            box.setWindowTitle(APP)
+            box.setIcon(QMessageBox.Question)
+            box.setText("The save here and the one in the cloud both changed.")
+            box.setInformativeText(f"The cloud's: {theirs}.\n{mine}\n\nWhich one do you keep? The other one is not "
+                                   "lost: it goes into the cloud's earlier saves (SYSTEM, Cloud saves, Restore).")
+            local = box.addButton("Keep this PC's", QMessageBox.AcceptRole)
+            cloud = box.addButton("Keep the cloud's", QMessageBox.AcceptRole)
+            box.addButton(QMessageBox.Cancel)
+            box.setDefaultButton(cloud)
+            box.exec()
+            return {local: "local", cloud: "cloud"}.get(box.clickedButton())
+
+        def cloud_upload_after_game(self) -> None:
+            """After the game: this PC's save up when it changed, and the mark that it plays taken away."""
+            c = cloud_saves(self.s)
+
+            def work() -> "cloudsave.Decision":
+                d = c.decide()
+                if d.action == "upload":
+                    c.upload()
+                if d.action != "conflict":
+                    c.clear_playing()
+                return d
+
+            def done(d: cloudsave.Decision | None, error: Exception | None) -> None:
+                if error:
+                    c.mark_pending()
+                    self.cloud_line.setText(f"Cloud saves: the save could not be uploaded ({error}). It is, at the "
+                                            "next PLAY or Sync now.")
+                    return
+                if d.action == "conflict":
+                    keep = self.ask_conflict(d)
+                    if keep is not None:
+                        self.cloud_job("keeping " + ("this PC's save" if keep == "local" else "the cloud's save"),
+                                       lambda: (c.resolve(keep), c.clear_playing()), lambda _r, e: e and QMessageBox.warning(
+                                           self, APP, f"The cloud saves could not be synced:\n\n{e}"))
+
+            self.cloud_job("uploading the save", work, done)
+
+        def cloud_restore(self) -> None:
+            c = cloud_saves(self.s)
+            if c is None or self.cloud_busy:
+                return
+
+            def listed(entries: list[str] | None, error: Exception | None) -> None:
+                if error:
+                    QMessageBox.warning(self, APP, f"The cloud's earlier saves could not be listed:\n\n{error}")
+                    return
+                if not entries:
+                    QMessageBox.information(self, APP, "The cloud has no earlier saves yet.")
+                    return
+                from PySide6.QtWidgets import QInputDialog
+                labels = [history_label(e) for e in entries]
+                chosen, ok = QInputDialog.getItem(self, APP, "Which earlier save? The current one goes into the earlier "
+                                                  "saves, so this can be undone the same way.", labels, 0, False)
+                if not ok:
+                    return
+                entry = entries[labels.index(chosen)]
+                self.cloud_job("restoring an earlier save", lambda: c.restore(entry), lambda _r, e: (
+                    QMessageBox.warning(self, APP, f"The earlier save could not be restored:\n\n{e}") if e else
+                    QMessageBox.information(self, APP, f"Restored: {chosen}. The other PCs get it at their next PLAY.")))
+
+            self.cloud_job("listing the earlier saves", c.history, listed)
 
         def choose_game_dir(self) -> None:
             from PySide6.QtWidgets import QFileDialog
