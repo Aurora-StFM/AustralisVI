@@ -94,8 +94,11 @@ build of what changed). An update leaves alone a clone with changes of your own 
 ```bash
 sudo dnf install git python3-pyside6
 git clone https://github.com/Aurora-StFM/AustralisVI ~/AustralisVI
-~/AustralisVI/linux/valhalla.sh
+~/AustralisVI/linux/menu-entry.sh     # AustralisVI in the applications menu, with its icon
 ```
+
+Start it from the menu (or `~/AustralisVI/linux/valhalla.sh`). `menu-entry.sh` points the entry at the clone it is
+in: run it again after moving the clone, or with `--remove` to take it out.
 
 The launcher starts its Python with `-I`, which ignores packages pip put in your home folder: use your
 distribution's PySide6 (`python3-pyside6`) or the installer's `linux/.venv`. Update with `git pull` in
@@ -212,7 +215,7 @@ Deck's controls are under Steam) all work. When Steam Input's virtual pad is the
 ## Steam and SteamOS
 
 **Adding it to Steam:** in Desktop Mode, Steam, **Games, Add a Non-Steam Game to My Library**, and tick
-AustralisVI (from your applications menu). In its **Properties**:
+AustralisVI (from your applications menu; `linux/menu-entry.sh` puts it there if the installer did not). In its **Properties**:
 
 - **Compatibility:** leave it on *Default*. AustralisVI is a Linux program that starts Proton itself; a forced
   Proton or Steam Linux Runtime would wrap it in another layer.

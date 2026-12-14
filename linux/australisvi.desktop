@@ -2,8 +2,9 @@
 Type=Application
 Name=AustralisVI
 GenericName=larp launcher
-Comment=larp under Proton on Linux and AMD Radeon (a fork of SlaktarnVI)
+Comment=Your own copy of an Xbox Series title under Proton with larp, on AMD or NVIDIA (a fork of SlaktarnVI)
 Exec=valhalla.sh
 Icon=australisvi
 Terminal=false
 Categories=Game;
+Keywords=larp;Proton;Xbox;runner;

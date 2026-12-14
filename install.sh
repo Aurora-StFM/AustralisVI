@@ -248,13 +248,7 @@ PY
         note "the game: choose it in the launcher (SYSTEM, Game folder, Change)"
     fi
     if (( MENU )); then
-        apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-        icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
-        mkdir -p "$apps" "$icons"
-        cp "$L/launcher/australisvi.svg" "$icons/australisvi.svg"
-        while IFS= read -r line || [[ -n "$line" ]]; do
-            if [[ "$line" == Exec=* ]]; then printf 'Exec="%s"\n' "$DIR/linux/valhalla.sh"; else printf '%s\n' "$line"; fi
-        done < "$L/australisvi.desktop" > "$apps/australisvi.desktop"
+        bash "$DIR/linux/menu-entry.sh" >/dev/null
         note "in your applications menu: AustralisVI"
     fi
 
