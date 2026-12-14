@@ -1021,6 +1021,11 @@ def runner_env(s: Settings, r: runners.Runner, base: dict[str, str]) -> dict[str
         frame_generation=s.frame_generation, keyboard_mouse=s.keyboard_mouse,
         prompts=dict(BUTTON_ICONS).get(s.button_icons, "xbox"), mouse_sens=mouse_range(s.mouse_sens),
         mouse_invert_y=s.mouse_invert_y, stats=s.stats_overlay))
+    if nvidia_card():
+        # The launcher's upscaler choice is AMD FSR's; with an NVIDIA card the runner's scripts pick
+        # DLSS when they have it (its switches here, or its own F10 menu, can choose otherwise).
+        for k in ("LARP_UPSCALER", "LARP_FRAME_GENERATION", "LARP_FRAME_GENERATOR"):
+            env.pop(k, None)
     env.update(runners.extra_env(s.runner_env.get(r.key, "")))
     return env
 
@@ -1244,9 +1249,23 @@ def runner_info(r: runners.Runner, folder: Path) -> list[tuple[str, str, bool]]:
     game = game_exe(folder)
     fault = folder_fault(folder)
     rows.append(("Game files", fault or (str(folder) if game else f"no executable in {folder}"), game is not None and not fault))
+    # (The check is AMD's: another runner may run on NVIDIA, also on a laptop's NVIDIA card beside an
+    # AMD one built in. There it is not held against PLAY.)
     bar, ok = resizable_bar()
-    rows.append(("Resizable BAR", bar, ok))
+    nvidia = nvidia_card()
+    rows.append(("Resizable BAR", bar if ok or not nvidia else "not checked (an NVIDIA card: the runner picks its card)", ok or nvidia))
     return rows
+
+
+def nvidia_card(cards: str = "/sys/class/drm") -> bool:
+    """Whether an NVIDIA card is in this PC."""
+    for f in Path(cards).glob("card[0-9]*/device/vendor"):
+        try:
+            if int(f.read_text(), 16) == 0x10DE:
+                return True
+        except (OSError, ValueError):
+            pass
+    return False
 
 
 # ---------------------------------------------------------------- the window
@@ -2779,6 +2798,12 @@ def selftest() -> int:
     back = Settings(**json.loads(json.dumps(asdict(r))))
     assert (back.runner, back.runner_folders, back.runner_env) == (r.runner, r.runner_folders, r.runner_env)
     assert current_runner(Settings()).builtin and runner_home(builtin_runner()) == STORE
+    import tempfile
+    with tempfile.TemporaryDirectory() as t:
+        for name, vendor in (("card0", "0x1002"), ("card1", "0x10de")):
+            (Path(t) / name / "device").mkdir(parents=True)
+            (Path(t) / name / "device" / "vendor").write_text(vendor + "\n")
+        assert nvidia_card(t) and not nvidia_card(t + "/none")
     gone = current_runner(Settings(runner="/nowhere/Larp"))
     assert not gone.builtin and gone.problem() == "its folder is gone"
     s = apply_preset(Settings(), "Smooth")

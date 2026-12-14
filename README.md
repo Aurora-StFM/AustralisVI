@@ -18,7 +18,9 @@
 > `data/7952987A/storage` is a link to the built-in one's (saves a runner had made by itself are kept
 > beside it, renamed). The launcher passes window mode, frame cap, FSR on or off, frame generation,
 > controls, button icons, mouse and the stats box as `LARP_*` switches, plus any you type for that
-> runner (for example `LARP_DS_TRIGGERS=1`).
+> runner (for example `LARP_DS_TRIGGERS=1`). With an NVIDIA card the upscaler and frame generation
+> are not passed (the runner's scripts pick DLSS where they have it) and the Resizable BAR check, which
+> is AMD's, does not stop PLAY: AustralisVI's own build is AMD-only, other runners need not be.
 >
 > **Controller:** the launcher works with a game controller: D-pad or left stick to move, A (Cross) to
 > press or open a list, B (Circle) to go back, LB/RB (L1/R1) for the pages, Start (Options) to PLAY,
