@@ -40,7 +40,7 @@ SlaktarnVI's own larp build and its launcher (presets, setup, logs, the in-game 
 | **Cloud saves** | Your saves in Google Drive, OneDrive, Dropbox, Nextcloud… through rclone: downloaded before PLAY when another PC played since, uploaded when the game ends, with a history to go back to. |
 | **Its own look** | The icon's night sky and moving aurorae behind everything, the pages in a sidebar, no launcher music. |
 
-**Planned:** an *Add to Steam* button and a *play straight away* mode for Game Mode.
+**Planned:** a *play straight away* mode for Game Mode.
 
 ## Requirements
 
@@ -214,8 +214,13 @@ Deck's controls are under Steam) all work. When Steam Input's virtual pad is the
 
 ## Steam and SteamOS
 
-**Adding it to Steam:** in Desktop Mode, Steam, **Games, Add a Non-Steam Game to My Library**, and tick
-AustralisVI (from your applications menu; `linux/menu-entry.sh` puts it there if the installer did not). In its **Properties**:
+**Adding it to Steam:** TOOLS, **Add to Steam**, in Desktop Mode. It puts AustralisVI in every Steam account's
+library on this PC as a non-Steam game, with its own artwork (the pictures in
+[linux/launcher/steam-art](linux/launcher/steam-art/README.md)), and leaves your other non-Steam games as they are.
+Steam has to be closed for it (it writes its list of non-Steam games when it closes): the button asks, closes
+Steam and starts it again. Pressed again later (**Update in Steam**) it brings the shortcut and the artwork up to
+date, also one you added by hand. By hand works too: Steam, **Games, Add a Non-Steam Game to My Library**, and
+tick AustralisVI (from your applications menu; `linux/menu-entry.sh` puts it there if the installer did not). In its **Properties**:
 
 - **Compatibility:** leave it on *Default*. AustralisVI is a Linux program that starts Proton itself; a forced
   Proton or Steam Linux Runtime would wrap it in another layer.
@@ -238,7 +243,7 @@ container, which does not nest well in distrobox's.
 | **GRAPHICS** | Resolution, full screen, frame cap, upscaler and its quality, FSR 4, frame generation and its type, **Series S mode** |
 | **PERFORMANCE** | The stats box and its style, the hardware log |
 | **SYSTEM** | The runner, cloud saves, the game's folder (with **Find it**), and what was found on this PC |
-| **TOOLS** | Get the DLLs, Update AustralisVI, Clear caches, the logs, and **Copy a report** |
+| **TOOLS** | **Add to Steam**, Get the DLLs, Update AustralisVI, Clear caches, the logs, and **Copy a report** |
 | **CONTROLS** | Keyboard and mouse, button icons, mouse sensitivity, your own keys |
 
 ### Presets
@@ -309,7 +314,8 @@ python3 -I linux/launcher/cloudsave.py                              # cloud save
 ```
 
 The launcher is `linux/launcher/`: `valhalla.py` (the window), `runners.py` (other larp builds), `gamepad.py`
-(controllers), `padnav.py` (moving the focus with a pad) and `cloudsave.py` (cloud saves). larp's own tests are Windows programs too
+(controllers), `padnav.py` (moving the focus with a pad), `cloudsave.py` (cloud saves) and `steamshortcut.py`
+(Steam's shortcut and artwork). larp's own tests are Windows programs too
 (`cargo xwin test --no-run`) and run under Proton's Wine.
 
 </details>

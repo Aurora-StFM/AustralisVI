@@ -46,6 +46,8 @@ FIDELITYFX = BASE / "keep" / "fidelityfx"
 sys.path.insert(0, str(HERE))  # (python3 -I leaves the script's own folder out of the path)
 import runners  # noqa: E402
 import cloudsave  # noqa: E402
+import steamshortcut  # noqa: E402
+STEAM_ART = HERE / "steam-art"  # the pictures Add to Steam gives Steam (steam-art/README.md)
 RUNNERS_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "australisvi" / "runners"
 BUILTIN_LOG = LOG_FILE
 
@@ -1038,6 +1040,28 @@ def runner_env(s: Settings, r: runners.Runner, base: dict[str, str]) -> dict[str
             env.pop(k, None)
     env.update(runners.extra_env(s.runner_env.get(r.key, "")))
     return env
+
+
+def launcher_exe() -> tuple[Path, Path]:
+    """What a Steam shortcut starts, and where: the AppImage when this runs from one, else the clone's
+    linux/valhalla.sh."""
+    if APPIMAGE:
+        return Path(APPIMAGE), Path(APPIMAGE).parent
+    return BASE / "valhalla.sh", BASE
+
+
+def steam_status() -> str:
+    """Whether AustralisVI is in Steam, and its artwork, in a line (from Steam's files: no network)."""
+    configs = steamshortcut.userdata_configs()
+    pictures = len(steamshortcut.art_files(STEAM_ART))
+    art = f"steam-art has {pictures} of {len(steamshortcut.ART)} pictures"
+    if not configs:
+        return f"No Steam account was found on this PC. ({art}.)"
+    found = [steamshortcut.state(c, STEAM_ART) for c in configs]
+    there = [f for f in found if f[0] is not None]
+    if not there:
+        return f"Not in Steam yet. ({art}.)"
+    return f"In Steam ({len(there)} of {len(configs)} accounts), with {there[0][1]} pictures of its own. ({art}.)"
 
 
 def cloud_saves(s: Settings) -> cloudsave.CloudSaves | None:
@@ -2105,6 +2129,16 @@ def run_window() -> int:
 
         def build_tools(self) -> None:
             area, v = page("Tools", "Preparation and files.")
+            rows = group(v, "Steam")
+            self.steam_button = QPushButton("Add to Steam")
+            self.steam_button.setObjectName("ghost")
+            self.steam_button.clicked.connect(self.add_to_steam)
+            self.steam_desc = label("", "rowdesc", True)
+            row = rows.add("AustralisVI in Steam", "A non-Steam game in your library (also in Game Mode), with the "
+                           "pictures of linux/launcher/steam-art. Compatibility stays Default: AustralisVI starts Proton "
+                           "itself. Again after the pictures changed, or the launcher moved.", self.steam_button)
+            row.layout().itemAt(0).layout().addWidget(self.steam_desc)
+            self.show_steam()
             rows = group(v, "Preparation")
             self.dlls_button = QPushButton("Get the DLLs")
             self.dlls_button.setObjectName("ghost")
@@ -2747,6 +2781,83 @@ def run_window() -> int:
                 self.tool.waitForFinished(3000)
             event.accept()
 
+        # Steam (steamshortcut.py).
+        def show_steam(self) -> None:
+            text = steam_status()
+            self.steam_desc.setText(text)
+            self.steam_button.setText("Update in Steam" if text.startswith("In Steam") else "Add to Steam")
+
+        def add_to_steam(self) -> None:
+            configs = steamshortcut.userdata_configs()
+            if not configs:
+                QMessageBox.warning(self, APP, "No Steam account was found on this PC: Steam is not installed, or was "
+                                    "never signed in to here.")
+                return
+            closed = False
+            if steamshortcut.steam_running():
+                if game_mode():
+                    QMessageBox.information(self, APP, "Steam runs Game Mode, and has to be closed while AustralisVI "
+                                            "is added. Switch to Desktop Mode and do it there.")
+                    return
+                if QMessageBox.question(self, APP, "Steam has to be closed while AustralisVI is added: it writes its "
+                                        "list of non-Steam games itself when it closes. Close Steam now? It is started "
+                                        "again afterwards.") != QMessageBox.Yes:
+                    return
+                closed = True
+            exe, start_dir = launcher_exe()
+
+            def work() -> list:
+                if closed and not steamshortcut.shutdown():
+                    raise RuntimeError("Steam did not close (within 40 seconds): close it, then try again.")
+                return [steamshortcut.add_or_update(c, exe, start_dir, STEAM_ART) for c in configs]
+
+            def done(results: list | None, error: Exception | None) -> None:
+                self.steam_button.setEnabled(True)
+                if closed:
+                    steamshortcut.start()
+                self.show_steam()
+                if error:
+                    log(f"steam: {error}")
+                    QMessageBox.warning(self, APP, f"AustralisVI could not be added to Steam:\n\n{error}")
+                    return
+                new = any(r[1] for r in results)
+                pictures = results[0][2]
+                log(f"steam: {'added' if new else 'updated'} in {len(results)} account(s), app ID {results[0][0]}, "
+                    f"pictures {', '.join(pictures) or 'none'}")
+                QMessageBox.information(self, APP, ("Added to Steam" if new else "Updated in Steam")
+                                        + f" ({len(results)} account{'s' if len(results) != 1 else ''}), "
+                                        + (f"with {len(pictures)} pictures." if pictures else "without pictures (none in "
+                                           "linux/launcher/steam-art yet).")
+                                        + ("" if closed else "\n\nSteam shows it from its next start."))
+
+            self.steam_button.setEnabled(False)
+            self.steam_desc.setText("Closing Steam and adding AustralisVI…" if closed else "Adding AustralisVI…")
+            self.background(work, done)
+
+        def background(self, fn, done) -> None:
+            """`fn` run beside the window; `done(result, error)` called in it afterwards."""
+            import threading
+            box: dict = {}
+
+            def work() -> None:
+                try:
+                    box["result"] = fn()
+                except Exception as e:  # noqa: BLE001 (said, never the launcher's end)
+                    box["error"] = e
+
+            thread = threading.Thread(target=work, daemon=True)
+            thread.start()
+            timer = QTimer(self)
+
+            def poll() -> None:
+                if not thread.is_alive():
+                    timer.stop()
+                    timer.deleteLater()
+                    done(box.get("result"), box.get("error"))
+
+            timer.timeout.connect(poll)
+            timer.start(100)
+
         # Cloud saves (cloudsave.py). rclone talks to the network, so its steps run beside the window
         # (cloud_job) and PLAY waits for them.
         def fill_cloud_remotes(self) -> None:
@@ -3099,6 +3210,8 @@ def selftest() -> int:
     for script in ("run.sh", "proton-run.sh", "hw-log.py") + (() if APPIMAGE else ("setup-build.sh", "setup-dlls.sh")):
         assert (BASE / script).exists(), f"{script} in linux/"
     runners.selftest()
+    steamshortcut.selftest()
+    assert STEAM_ART.is_dir() and (STEAM_ART / "README.md").is_file()
     import gamepad
     gamepad.selftest()
     assert 'Cross' not in pad_hints(True) and pad_hints(True).count('✕') == 1 and 'LB / RB' in pad_hints(False)
