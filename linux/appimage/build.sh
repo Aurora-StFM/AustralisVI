@@ -30,7 +30,6 @@ inputs=(
   # Qt's license (the wheels carry none): the SPDX texts, https://spdx.org/licenses/LGPL-3.0-only.html
   "LGPL-3.0-only.txt -"
   "GPL-3.0-only.txt -"
-  "LGPL-2.1-or-later.txt -"
 )
 for line in "${inputs[@]}"; do
   read -r name sum <<<"$line"
@@ -62,14 +61,15 @@ for wheel in shiboken6 pyside6_essentials pyside6_addons; do
   python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
     "$dl/$wheel-6.12.0-cp310-abi3-manylinux_2_34_x86_64.whl" "$site"
 done
-# Qt's parts the launcher does not use (it uses Core, Gui, Widgets, Network, Multimedia, DBus and
-# their plugins): left out, for size. The libraries kept are the wheels' own, unchanged.
+# Qt's parts the launcher does not use (it uses Core, Gui, Widgets, Network, Svg, DBus and their
+# plugins): left out, for size (Multimedia too, and the FFmpeg inside it, since the launcher has no music). The libraries kept are the wheels' own, unchanged.
 for unused in WebEngine Pdf 3D Quick3D Charts DataVisualization Graphs Location Positioning Bluetooth Nfc \
               Sensors SerialPort SerialBus RemoteObjects Scxml TextToSpeech WebSockets HttpServer \
-              WebChannel WebView SpatialAudio VirtualKeyboard Designer Help ShaderTools Quick Qml Lottie; do
+              WebChannel WebView SpatialAudio VirtualKeyboard Designer Help ShaderTools Quick Qml Lottie Multimedia; do
   find "$site/PySide6" \( -name "*Qt6${unused}*" -o -name "Qt${unused}*" -o -name "*qt${unused,,}*" \) -prune \
     -exec rm -rf {} + 2>/dev/null || true
 done
+find "$site/PySide6" \( -name "libav*" -o -name "libsw*" \) -exec rm -f {} + 2>/dev/null || true
 python3 -I - "$site" <<'EOF'
 import sys
 from pathlib import Path
@@ -96,7 +96,6 @@ cp "$root/linux/keep/dxc/LICENSE-MS.txt" "$app/licenses/DXC-LICENSE-MS.txt"
 cp "$root/linux/keep/dxc/LICENSE-LLVM.txt" "$app/licenses/DXC-LICENSE-LLVM.txt"
 cp "$dl/LGPL-3.0-only.txt" "$app/licenses/Qt-LGPL-3.0.txt"
 cp "$dl/GPL-3.0-only.txt" "$app/licenses/GPL-3.0.txt"
-cp "$dl/LGPL-2.1-or-later.txt" "$app/licenses/FFmpeg-LGPL-2.1.txt"
 
 # The AppImage's own parts.
 cp "$here/AppRun" "$app/AppRun"

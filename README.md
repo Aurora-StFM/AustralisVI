@@ -220,7 +220,7 @@ playing, they left the lighting and textures wrong. High and Ultra are not offer
 | **PLAY** | The presets, the one suggested for your card, anything missing, and Play |
 | **GRAPHICS** | Resolution, full screen, frame cap, upscaler and its quality, frame generation and its type |
 | **PERFORMANCE** | The stats box and the hardware log |
-| **SYSTEM** | The game's folder (with **Find it**), launcher music, and what was found on this PC |
+| **SYSTEM** | The runner, the game's folder (with **Find it**), and what was found on this PC |
 | **TOOLS** | Get the DLLs, Update SlaktarnVI, Clear caches, the logs, and **Copy a report** |
 | **CONTROLS** | Keyboard and mouse, button icons, mouse sensitivity, your own keys |
 
