@@ -34,8 +34,9 @@ TWIN_S = 0.06
 
 def focusable(w: QWidget) -> bool:
     """A control the pad can land on: shown, enabled, taking focus, and not a scroll area (which
-    would swallow the arrows) or a scroll bar."""
-    return (w.isVisible() and w.isEnabled() and bool(w.focusPolicy() & Qt.TabFocus)
+    would swallow the arrows) or a scroll bar. (Click focus counts: Qt takes Tab focus from the
+    unchecked buttons of an exclusive group, such as the pages and the presets.)"""
+    return (w.isVisible() and w.isEnabled() and bool(w.focusPolicy() & (Qt.TabFocus | Qt.ClickFocus))
             and not isinstance(w, (QAbstractScrollArea, QScrollBar)) and w.width() > 0 and w.height() > 0)
 
 

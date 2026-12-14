@@ -101,7 +101,7 @@ cp "$dl/GPL-3.0-only.txt" "$app/licenses/GPL-3.0.txt"
 cp "$here/AppRun" "$app/AppRun"
 chmod +x "$app/AppRun" "$app/app/linux/"*.sh
 cp "$here/australisvi.desktop" "$app/australisvi.desktop"
-cp "$here/australisvi.svg" "$app/australisvi.svg"
+cp "$root/linux/launcher/australisvi.svg" "$app/australisvi.svg"
 ln -s australisvi.svg "$app/.DirIcon"
 
 mkdir -p "$out"

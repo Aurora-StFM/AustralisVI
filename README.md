@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="linux/appimage/australisvi.svg" alt="AustralisVI icon" width="128">
+  <img src="linux/launcher/australisvi.svg" alt="AustralisVI icon" width="128">
 </p>
 
 > **AustralisVI** is a personal fork of [SlaktarnVI](https://github.com/Slaktarn700/SlaktarnVI) by Slaktarn.
-> It adds its own features on top. Done: **runners** and **controller support** (below). Planned:
-> SteamOS integration and cloud saves. Everything after this box is SlaktarnVI's documentation, with the
+> It adds its own features on top. Done: **runners**, **controller support** and its own look (a night
+> sky with aurorae, the pages in a sidebar, no launcher music). Planned: SteamOS integration and cloud saves. Everything after this box is SlaktarnVI's documentation, with the
 > download and install links pointing at this fork. Report problems with AustralisVI here, not upstream.
 >
 > **Runners:** SYSTEM, Runner chooses which larp PLAY starts: AustralisVI's own build, or another larp

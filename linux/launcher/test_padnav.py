@@ -28,12 +28,15 @@ def go(app):
     press("down")
     assert focus() is w.play_button, focus()
     assert pad.active and w.hints.isVisible() and "Select" in w.hints.text() and app.property("pad")
-    # Up from PLAY reaches the presets, then further up the tabs.
+    # Up from PLAY reaches the presets; left from there the sidebar's pages.
     press("up")
     assert focus().objectName() in ("seg", "segfirst", "seglast"), focus().objectName()
-    for _ in range(6):
-        press("up")
+    for _ in range(8):
+        press("left")
     assert focus() in w.nav.buttons(), focus().text()
+    first = focus()
+    press("up")
+    assert focus() in w.nav.buttons() and focus() is not first, "up and down go through the sidebar"
     # RB: the next page, its tab focused; LB back; B home to PLAY.
     press("rb")
     assert w.stack.currentIndex() == 1 and focus() is w.nav.button(1)
@@ -41,10 +44,13 @@ def go(app):
     assert w.stack.currentIndex() == 5
     press("b")
     assert w.stack.currentIndex() == 0 and w.nav.button(0).isChecked()
-    # On GRAPHICS: down from the tab into the page, to a list; A opens it, down and A pick, B would close.
+    # On GRAPHICS: right from its page button into the page, to a list; A opens it, down and A pick.
     press("rb")
+    press("right")
     combo = None
     for _ in range(12):
+        if isinstance(focus(), QComboBox):
+            combo = focus(); break
         press("down")
         if isinstance(focus(), QComboBox):
             combo = focus(); break

@@ -251,7 +251,7 @@ PY
         apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
         icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
         mkdir -p "$apps" "$icons"
-        cp "$L/appimage/australisvi.svg" "$icons/australisvi.svg"
+        cp "$L/launcher/australisvi.svg" "$icons/australisvi.svg"
         while IFS= read -r line || [[ -n "$line" ]]; do
             if [[ "$line" == Exec=* ]]; then printf 'Exec="%s"\n' "$DIR/linux/valhalla.sh"; else printf '%s\n' "$line"; fi
         done < "$L/australisvi.desktop" > "$apps/australisvi.desktop"

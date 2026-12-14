@@ -1219,17 +1219,22 @@ def nvidia_card(cards: str = "/sys/class/drm") -> bool:
 
 # ---------------------------------------------------------------- the window
 
-ACCENT = "#ff5c8a"
-ACCENT2 = "#ffa14d"
+# The icon's colours: aurora green and violet over the night's blue.
+ACCENT = "#2cf5a2"
+ACCENT2 = "#b65cff"
 
 STYLE = """
 * { font-family: "Inter", "Noto Sans", sans-serif; font-size: 10pt; color: #eef0f3; }
 QLabel#wordmark { font-size: 15pt; font-weight: 700; letter-spacing: 3px; color: #ffffff; }
 QLabel#credit { font-size: 9pt; color: rgba(255,255,255,0.62); }
-QPushButton#nav { background: transparent; border: none; border-bottom: 2px solid transparent; padding: 8px 2px;
-    margin: 0 12px; color: rgba(255,255,255,0.66); font-size: 10pt; font-weight: 600; letter-spacing: 1px; }
-QPushButton#nav:hover { color: #ffffff; }
-QPushButton#nav:checked { color: #ffffff; border-bottom: 2px solid """ + ACCENT + """; }
+QFrame#sidebar { background: rgba(0,4,30,0.62); border-right: 1px solid rgba(140,190,255,0.10); }
+QLabel#status_side { font-size: 9pt; font-weight: 700; color: """ + ACCENT + """; letter-spacing: 1px; }
+QPushButton#nav { background: transparent; border: none; border-left: 3px solid transparent; border-radius: 0;
+    padding: 10px 14px; text-align: left; color: rgba(225,235,255,0.66); font-size: 10pt; font-weight: 600;
+    letter-spacing: 1px; }
+QPushButton#nav:hover { color: #ffffff; background: rgba(140,190,255,0.06); }
+QPushButton#nav:checked { color: #ffffff; border-left: 3px solid """ + ACCENT + """;
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 rgba(44,245,162,0.16), stop:1 rgba(44,245,162,0)); }
 QLabel#herotitle { font-size: 30pt; font-weight: 800; color: #ffffff; }
 QLabel#herosub { font-size: 11pt; color: rgba(255,255,255,0.78); }
 QLabel#pagetitle { font-size: 20pt; font-weight: 700; color: #ffffff; }
@@ -1237,7 +1242,7 @@ QLabel#pagesub { color: rgba(255,255,255,0.65); }
 QLabel#group { font-size: 8.5pt; font-weight: 700; color: rgba(255,255,255,0.55); letter-spacing: 2px; }
 QLabel#rowtitle { font-size: 10.5pt; color: #f1f2f4; font-weight: 500; }
 QLabel#rowdesc { font-size: 9pt; color: rgba(255,255,255,0.55); }
-QFrame#rows { background: rgba(14,15,20,0.80); border: 1px solid rgba(255,255,255,0.08); border-radius: 4px; }
+QFrame#rows { background: rgba(2,10,44,0.78); border: 1px solid rgba(140,190,255,0.12); border-radius: 6px; }
 QFrame#divider { background: rgba(255,255,255,0.07); max-height: 1px; min-height: 1px; border: none; }
 QLineEdit { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px;
     padding: 5px 10px; min-height: 22px; min-width: 300px; }
@@ -1247,30 +1252,30 @@ QComboBox, QSpinBox { background: rgba(255,255,255,0.06); border: 1px solid rgba
 QComboBox:hover, QSpinBox:hover { border-color: rgba(255,255,255,0.32); }
 QComboBox:focus, QSpinBox:focus { border-color: """ + ACCENT + """; }
 QComboBox::drop-down { border: none; width: 22px; }
-QComboBox QAbstractItemView { background: #17181e; border: 1px solid #2c2e37; selection-background-color: #3a2230;
+QComboBox QAbstractItemView { background: #041038; border: 1px solid #1b2c66; selection-background-color: #0f4a5a;
     outline: none; padding: 4px; }
 QRadioButton { spacing: 10px; }
 QRadioButton::indicator { width: 14px; height: 14px; border-radius: 8px; border: 2px solid rgba(255,255,255,0.4); background: transparent; }
 QRadioButton::indicator:checked { border: 5px solid """ + ACCENT + """; background: #ffffff; }
-QPushButton#seg, QPushButton#segfirst, QPushButton#seglast { background: rgba(10,10,14,0.55); border: 1px solid rgba(255,255,255,0.16);
+QPushButton#seg, QPushButton#segfirst, QPushButton#seglast { background: rgba(0,6,34,0.60); border: 1px solid rgba(140,190,255,0.20);
     padding: 7px 18px; color: rgba(255,255,255,0.8); font-weight: 600; border-radius: 0; }
 QPushButton#segfirst { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
 QPushButton#seglast { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
 QPushButton#seg:checked, QPushButton#segfirst:checked, QPushButton#seglast:checked {
-    background: rgba(255,92,138,0.22); border-color: """ + ACCENT + """; color: #ffffff; }
-QPushButton#ghost { background: rgba(10,10,14,0.55); border: 1px solid rgba(255,255,255,0.22); border-radius: 3px;
+    background: rgba(44,245,162,0.18); border-color: """ + ACCENT + """; color: #ffffff; }
+QPushButton#ghost { background: rgba(0,6,34,0.60); border: 1px solid rgba(140,190,255,0.26); border-radius: 3px;
     padding: 9px 20px; color: #eef0f3; font-weight: 600; }
 QPushButton#ghost:hover { border-color: rgba(255,255,255,0.5); }
 QPushButton#ghost:disabled { color: rgba(255,255,255,0.3); border-color: rgba(255,255,255,0.1); }
 QPushButton#play { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 """ + ACCENT + """, stop:1 """ + ACCENT2 + """);
-    color: #1a0a10; border: none; border-radius: 3px; font-size: 15pt; font-weight: 800; letter-spacing: 4px; padding: 14px 64px; }
-QPushButton#play:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #ff7aa0, stop:1 #ffb56e); }
+    color: #000a2e; border: none; border-radius: 3px; font-size: 15pt; font-weight: 800; letter-spacing: 4px; padding: 14px 64px; }
+QPushButton#play:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #6dffc0, stop:1 #cc8aff); }
 QPushButton#play:disabled { background: rgba(255,255,255,0.12); color: rgba(255,255,255,0.4); }
 QLabel#status { color: rgba(255,255,255,0.72); }
-QLabel#chip { background: rgba(10,10,14,0.6); border: 1px solid rgba(255,255,255,0.16); border-radius: 3px;
+QLabel#chip { background: rgba(0,6,34,0.62); border: 1px solid rgba(140,190,255,0.20); border-radius: 3px;
     padding: 4px 10px; color: #f1f2f4; font-size: 9pt; font-weight: 600; }
 QLabel#ok { color: #6fdc9b; } QLabel#bad { color: #ff7d6e; }
-QPlainTextEdit { background: rgba(8,8,11,0.85); border: 1px solid rgba(255,255,255,0.08); border-radius: 4px;
+QPlainTextEdit { background: rgba(0,4,26,0.88); border: 1px solid rgba(140,190,255,0.10); border-radius: 4px;
     font-family: "JetBrains Mono", "Noto Sans Mono", monospace; font-size: 9pt; color: #c8ccd2; padding: 6px; }
 QSlider::groove:horizontal { height: 4px; background: rgba(255,255,255,0.18); border-radius: 2px; }
 QSlider::sub-page:horizontal { background: """ + ACCENT + """; border-radius: 2px; }
@@ -1280,8 +1285,8 @@ QScrollBar:vertical { background: transparent; width: 8px; }
 QScrollBar::handle:vertical { background: rgba(255,255,255,0.2); border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 QStackedWidget, QWidget#page { background: transparent; }
-QLabel#hints { font-size: 10pt; color: rgba(255,255,255,0.72); background: rgba(8,8,11,0.86);
-    border-top: 1px solid rgba(255,255,255,0.08); padding: 9px 40px; }
+QLabel#hints { font-size: 10pt; color: rgba(225,235,255,0.75); background: rgba(0,4,28,0.88);
+    border-top: 1px solid rgba(140,190,255,0.10); padding: 9px 40px; }
 """
 
 # While a game controller is in use (padnav.py): the focused control stands out, without changing
@@ -1289,7 +1294,7 @@ QLabel#hints { font-size: 10pt; color: rgba(255,255,255,0.72); background: rgba(
 PAD_STYLE = """
 QPushButton#ghost:focus, QPushButton#seg:focus, QPushButton#segfirst:focus, QPushButton#seglast:focus {
     border-color: #ffffff; background: rgba(255,255,255,0.18); color: #ffffff; }
-QPushButton#nav:focus { color: #ffffff; background: rgba(255,255,255,0.14); border-radius: 3px; }
+QPushButton#nav:focus { color: #ffffff; background: rgba(255,255,255,0.16); border-left: 3px solid #ffffff; }
 QPushButton#play:focus { border: 3px solid #ffffff; padding: 11px 61px; }
 QComboBox:focus, QLineEdit:focus, QSpinBox:focus { border-color: #ffffff; background: rgba(255,255,255,0.16); }
 QSlider::handle:horizontal:focus { background: """ + ACCENT + """; }
@@ -1309,6 +1314,24 @@ def pad_hints(playstation: bool) -> str:
     return "&nbsp;&nbsp;&nbsp;&nbsp;".join(f"<b style='color:#ffffff'>{k}</b>&nbsp;{v}" for k, v in parts)
 
 
+ICON = HERE / "australisvi.svg"
+
+
+def app_icon(size: int) -> "QPixmap":
+    """AustralisVI's icon at `size` pixels (sharp on scaled screens too)."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QGuiApplication, QPainter, QPixmap
+    from PySide6.QtSvg import QSvgRenderer
+    ratio = QGuiApplication.instance().devicePixelRatio() if QGuiApplication.instance() else 1.0
+    pix = QPixmap(int(size * ratio), int(size * ratio))
+    pix.fill(Qt.transparent)
+    painter = QPainter(pix)
+    QSvgRenderer(str(ICON)).render(painter, QRectF(0, 0, pix.width(), pix.height()))
+    painter.end()
+    pix.setDevicePixelRatio(ratio)
+    return pix
+
+
 def run_window() -> int:
     from PySide6.QtCore import QProcess, QProcessEnvironment, QRectF, QSize, Qt, QTimer
     from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
@@ -1322,133 +1345,145 @@ def run_window() -> int:
     app.setApplicationName(APP)
     app.setDesktopFileName("australisvi")
     app.setStyleSheet(STYLE)
+    from PySide6.QtGui import QIcon
+    app.setWindowIcon(QIcon(str(ICON)))
     begin_log()
 
     class Backdrop(QWidget):
-        """The title's key art over the whole window in two layers: a soft,
-        blurred one deep behind and the sharp art in front. Both follow the
-        mouse a little (the front one more: parallax) and drift slowly. The
-        Play page shows the art; the settings pages the soft layer, darker."""
+        """The window's sky, as on AustralisVI's icon: night blue from deep to lighter, a few stars, and
+        aurora ribbons (green, a lighter green, violet) that drift slowly and follow the mouse a little.
+        On the PLAY page the title's key art, when its folder has one, rises faded from the bottom;
+        the settings pages darken the sky. While the game runs it stands still (no work for nothing)."""
 
-        DEPTH_FRONT = 22.0  # pixels the front layer moves, at the window's edge
-        DEPTH_BACK = 9.0
+        SKY = ((0.0, (0, 2, 40)), (0.55, (0, 14, 72)), (1.0, (0, 34, 111)))  # the icon's gradient
+        # Ribbons: height (of the window), its waves' size, how long they are, their speed, colour, alpha.
+        RIBBONS = ((0.30, 0.060, 1.15, 0.050, (0, 255, 150), 150),
+                   (0.40, 0.045, 0.80, -0.035, (0, 255, 190), 95),
+                   (0.20, 0.050, 1.45, 0.028, (200, 0, 255), 120))
+        DEPTH = 14.0  # pixels the ribbons move with the mouse, at the window's edge
 
         def __init__(self) -> None:
             super().__init__()
+            import random
+            rng = random.Random(6)  # the same stars every time
+            self.stars = [(rng.random(), rng.random() ** 1.6 * 0.7, rng.uniform(0.6, 1.6), rng.uniform(0, 6.3))
+                          for _ in range(110)]
             self.art = QPixmap()
-            self.load_art(Settings.load().game_path())
+            self.faded = QPixmap()
+            self.faded_size = (0, 0)
             self.dim = 0.0
-            self.front = QPixmap()
-            self.back = QPixmap()
-            self.size_cached = (0, 0)
+            self.paused = False
             self.offset = [0.0, 0.0]
             self.started = time.time()
+            self.load_art(Settings.load().game_path())
             self.timer = QTimer(self)
             self.timer.timeout.connect(self.step)
-            self.timer.start(16)
+            self.timer.start(40)
 
         def load_art(self, game_dir: Path) -> None:
-            """The key art of the game in `game_dir`; again when the folder is chosen (the first start
-            has none until then), the layers made anew for it."""
+            """The key art of the game in `game_dir`; again when the folder is chosen."""
             self.art = next((QPixmap(str(p)) for p in key_art(game_dir) if p.exists()), QPixmap())
-            self._soft = None
-            self.size_cached = (0, 0)
+            self.faded_size = (0, 0)
             self.update()
 
-        def layers(self) -> None:
+        def faded_art(self) -> "QPixmap":
+            """The key art over the window's lower part, fading out towards the top (made once a size)."""
             w, h = self.width(), self.height()
-            if self.art.isNull() or self.size_cached == (w, h):
-                return
-            self.size_cached = (w, h)
-            # Room for the layers to move: a little larger than the window.
-            margin = 1.0 + 2.6 * self.DEPTH_FRONT / max(1, min(w, h))
-            cw, ch = int(w * margin), int(h * margin)
-            self.front = self.art.scaled(cw, ch, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-            self.back = self.soft().scaled(int(cw * 1.04), int(ch * 1.04), Qt.KeepAspectRatioByExpanding,
-                                           Qt.SmoothTransformation)
-
-        def soft(self) -> "QPixmap":
-            """The art blurred (Gaussian, once), for the deep layer: with Qt's own blur, so it needs no
-            other library (without Pillow, as in the AppImage, the old way fell back to a blocky picture).
-            Blurred with its edges' colours carried outwards first, so it does not fade at its edges."""
-            if getattr(self, "_soft", None) is not None:
-                return self._soft
-            from PySide6.QtGui import QImage
-            from PySide6.QtWidgets import QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene
-            pix = self.art.scaled(640, 360, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-            radius = 28  # like the Gaussian of radius 14 at this size it replaces
-            pad, w, h = radius * 2, pix.width(), pix.height()
-            big = QImage(w + 2 * pad, h + 2 * pad, QImage.Format_ARGB32_Premultiplied)
-            painter = QPainter(big)
-            painter.drawPixmap(QRectF(0, 0, big.width(), big.height()), pix, QRectF(0, 0, w, h))
-            painter.drawPixmap(pad, pad, pix)
-            painter.end()
-            scene = QGraphicsScene()
-            item = QGraphicsPixmapItem(QPixmap.fromImage(big))
-            effect = QGraphicsBlurEffect()
-            effect.setBlurRadius(radius)
-            effect.setBlurHints(QGraphicsBlurEffect.QualityHint)
-            item.setGraphicsEffect(effect)
-            scene.addItem(item)
-            done = QImage(big.size(), QImage.Format_ARGB32_Premultiplied)
-            done.fill(0)
-            painter = QPainter(done)
-            scene.render(painter, QRectF(0, 0, big.width(), big.height()), QRectF(0, 0, big.width(), big.height()))
-            painter.end()
-            self._soft = QPixmap.fromImage(done.copy(pad, pad, w, h))
-            return self._soft
+            if self.art.isNull() or self.faded_size == (w, h):
+                return self.faded
+            self.faded_size = (w, h)
+            art = self.art.scaled(w, h, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+            out = QPixmap(w, h)
+            out.fill(Qt.transparent)
+            p = QPainter(out)
+            p.drawPixmap(int((w - art.width()) / 2), int(h - art.height()), art)
+            p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+            mask = QLinearGradient(0, h * 0.25, 0, h)
+            mask.setColorAt(0, QColor(0, 0, 0, 0))
+            mask.setColorAt(1, QColor(0, 0, 0, 120))
+            p.fillRect(0, 0, w, h, mask)
+            p.end()
+            self.faded = out
+            return out
 
         def step(self) -> None:
-            if not self.isVisible():
+            if not self.isVisible() or self.paused:
                 return
             from PySide6.QtGui import QCursor
             pos = self.mapFromGlobal(QCursor.pos())
             w, h = max(1, self.width()), max(1, self.height())
-            target = [max(-1.0, min(1.0, (pos.x() - w / 2) / (w / 2))),
-                      max(-1.0, min(1.0, (pos.y() - h / 2) / (h / 2)))]
-            t = time.time() - self.started
-            target[0] += 0.18 * math.sin(t * 0.11)
-            target[1] += 0.12 * math.cos(t * 0.08)
-            moved = False
+            target = [max(-1.0, min(1.0, (pos.x() - w / 2) / (w / 2))), max(-1.0, min(1.0, (pos.y() - h / 2) / (h / 2)))]
             for i in range(2):
-                new = self.offset[i] + (target[i] - self.offset[i]) * 0.06
-                moved |= abs(new - self.offset[i]) > 0.002
-                self.offset[i] = new
-            if moved:
-                self.update()
+                self.offset[i] += (target[i] - self.offset[i]) * 0.05
+            self.update()
 
-        def draw(self, p: "QPainter", pix: "QPixmap", depth: float) -> None:
+        def ribbon(self, p: "QPainter", t: float, height: float, size: float, length: float, speed: float,
+                   rgb: tuple[int, int, int], alpha: int) -> None:
+            from PySide6.QtGui import QPainterPath
             w, h = self.width(), self.height()
-            x = (w - pix.width()) / 2 - self.offset[0] * depth
-            y = (h - pix.height()) / 2 - self.offset[1] * depth
-            p.drawPixmap(int(x), int(y), pix)
+            base = h * height - self.offset[1] * self.DEPTH
+            amp, k = h * size, 2 * math.pi / (w * length)
+            shift = t * speed * w + self.offset[0] * self.DEPTH
+            steps = 48
+            lower = []
+            upper = []
+            for i in range(steps + 1):
+                x = w * i / steps
+                wave = math.sin(k * (x + shift)) + 0.45 * math.sin(2.3 * k * (x - 0.7 * shift) + 1.3)
+                y = base + amp * wave
+                # The curtain: tall where the wave is high, short where it is low, its top soft.
+                tall = h * (0.10 + 0.07 * (0.5 + 0.5 * math.sin(1.7 * k * (x + 0.4 * shift) + 0.6)))
+                lower.append((x, y))
+                upper.append((x, y - tall))
+            path = QPainterPath()
+            path.moveTo(*lower[0])
+            for x, y in lower[1:]:
+                path.lineTo(x, y)
+            for x, y in reversed(upper):
+                path.lineTo(x, y)
+            path.closeSubpath()
+            top = min(y for _, y in upper)
+            bottom = max(y for _, y in lower)
+            g = QLinearGradient(0, top, 0, bottom)
+            g.setColorAt(0.0, QColor(*rgb, 0))
+            g.setColorAt(0.70, QColor(*rgb, int(alpha * 0.45)))
+            g.setColorAt(0.93, QColor(*rgb, alpha))
+            g.setColorAt(1.0, QColor(*rgb, 0))
+            p.fillPath(path, g)
 
         def paintEvent(self, _event: object) -> None:
-            self.layers()
             p = QPainter(self)
-            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.setRenderHint(QPainter.Antialiasing)
             w, h = self.width(), self.height()
-            p.fillRect(self.rect(), QColor("#0b0b10"))
-            if not self.back.isNull():
-                self.draw(p, self.back, self.DEPTH_BACK)
-            if not self.front.isNull() and self.dim < 0.3:
+            t = time.time() - self.started
+            sky = QLinearGradient(0, 0, 0, h)
+            for at, rgb in self.SKY:
+                sky.setColorAt(at, QColor(*rgb))
+            p.fillRect(self.rect(), sky)
+            p.setPen(Qt.NoPen)
+            for x, y, r, phase in self.stars:
+                twinkle = 0.55 + 0.45 * math.sin(t * 0.8 + phase)
+                p.setBrush(QColor(255, 255, 255, int(150 * twinkle)))
+                p.drawEllipse(QRectF(x * w - self.offset[0] * 4, y * h - self.offset[1] * 4, r, r))
+            p.setCompositionMode(QPainter.CompositionMode_Plus)  # light adds up, as aurorae do
+            for ribbon in self.RIBBONS:
+                self.ribbon(p, t, *ribbon)
+            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+            if self.dim < 0.3 and not self.art.isNull():
                 p.setOpacity(1.0 - self.dim / 0.3)
-                self.draw(p, self.front, self.DEPTH_FRONT)
+                p.drawPixmap(0, 0, self.faded_art())
                 p.setOpacity(1.0)
-            top = QLinearGradient(0, 0, 0, 130)
-            top.setColorAt(0, QColor(6, 6, 10, 220))
-            top.setColorAt(1, QColor(6, 6, 10, 0))
-            p.fillRect(0, 0, w, 130, top)
-            bottom = QLinearGradient(0, h * 0.42, 0, h)
-            bottom.setColorAt(0, QColor(6, 6, 10, 0))
-            bottom.setColorAt(1, QColor(6, 6, 10, 240))
-            p.fillRect(0, int(h * 0.42), w, h - int(h * 0.42), bottom)
-            left = QLinearGradient(0, 0, w * 0.6, 0)
-            left.setColorAt(0, QColor(6, 6, 10, 180))
-            left.setColorAt(1, QColor(6, 6, 10, 0))
-            p.fillRect(0, 0, int(w * 0.6), h, left)
+            # The text's side darker, for reading.
+            left = QLinearGradient(0, 0, w * 0.55, 0)
+            left.setColorAt(0, QColor(0, 3, 30, 150))
+            left.setColorAt(1, QColor(0, 3, 30, 0))
+            p.fillRect(0, 0, int(w * 0.55), h, left)
+            bottom = QLinearGradient(0, h * 0.55, 0, h)
+            bottom.setColorAt(0, QColor(0, 3, 30, 0))
+            bottom.setColorAt(1, QColor(0, 3, 30, 170))
+            p.fillRect(0, int(h * 0.55), w, h - int(h * 0.55), bottom)
             if self.dim:
-                p.fillRect(self.rect(), QColor(8, 8, 12, int(255 * self.dim)))
+                p.fillRect(self.rect(), QColor(0, 3, 26, int(255 * self.dim)))
 
     class Toggle(QAbstractButton):
         """A switch."""
@@ -1465,9 +1500,9 @@ def run_window() -> int:
             p = QPainter(self)
             p.setRenderHint(QPainter.Antialiasing)
             on = self.isChecked()
-            track = QColor(ACCENT) if on else QColor("#3a3f47")
+            track = QColor(ACCENT) if on else QColor("#26355e")
             if not self.isEnabled():
-                track = QColor("#2a2e34")
+                track = QColor("#1a2444")
             p.setPen(Qt.NoPen)
             p.setBrush(track)
             p.drawRoundedRect(QRectF(0, 2, 40, 18), 9, 9)
@@ -1563,18 +1598,26 @@ def run_window() -> int:
             self.setMinimumSize(980, 640)
             self.backdrop = Backdrop()
             self.setCentralWidget(self.backdrop)
-            v = QVBoxLayout(self.backdrop)
-            v.setContentsMargins(0, 0, 0, 0)
-            v.setSpacing(0)
+            outer = QHBoxLayout(self.backdrop)
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.setSpacing(0)
 
-            # The top bar.
-            bar = QHBoxLayout()
-            bar.setContentsMargins(40, 18, 40, 0)
+            # The sidebar: the icon and name, the pages, and below them the game's state and the credit.
+            side = QFrame()
+            side.setObjectName("sidebar")
+            side.setFixedWidth(232)
+            sv = QVBoxLayout(side)
+            sv.setContentsMargins(22, 28, 18, 22)
+            sv.setSpacing(2)
+            logo = QLabel()
+            logo.setPixmap(app_icon(64))
+            sv.addWidget(logo)
+            sv.addSpacing(12)
             wordmark = label(APP.upper(), "wordmark")
             # Qt's size hint leaves out the style's letter spacing (3px a letter): room for it.
             wordmark.setMinimumWidth(wordmark.sizeHint().width() + 3 * len(APP))
-            bar.addWidget(wordmark)
-            bar.addSpacing(34)
+            sv.addWidget(wordmark)
+            sv.addSpacing(30)
             self.stack = QStackedWidget()
             self.nav = QButtonGroup(self)
             for i, name in enumerate(["PLAY", "GRAPHICS", "PERFORMANCE", "SYSTEM", "TOOLS", "CONTROLS"]):
@@ -1584,20 +1627,24 @@ def run_window() -> int:
                 b.setCursor(Qt.PointingHandCursor)
                 b.clicked.connect(lambda _=False, i=i: self.go(i))
                 self.nav.addButton(b, i)
-                bar.addWidget(b)
-            bar.addStretch(1)
-            bar.addSpacing(18)
-            self.side_status = label("", "credit")
-            bar.addWidget(self.side_status)
-            bar.addSpacing(18)
-            bar.addWidget(label("fork of SlaktarnVI", "credit"))
-            v.addLayout(bar)
-            v.addWidget(self.stack, 1)
+                sv.addWidget(b)
+            sv.addStretch(1)
+            self.side_status = label("", "status_side")
+            sv.addWidget(self.side_status)
+            sv.addSpacing(8)
+            sv.addWidget(label("fork of SlaktarnVI", "credit"))
+            outer.addWidget(side)
+
+            right = QVBoxLayout()
+            right.setContentsMargins(0, 0, 0, 0)
+            right.setSpacing(0)
+            right.addWidget(self.stack, 1)
             # The pad's button hints (padnav.py), while a pad is in use.
             self.hints = label("", "hints")
             self.hints.setTextFormat(Qt.RichText)
             self.hints.hide()
-            v.addWidget(self.hints)
+            right.addWidget(self.hints)
+            outer.addLayout(right, 1)
 
             self.game_running = False
 
@@ -2293,6 +2340,7 @@ def run_window() -> int:
             if hasattr(self, "pad"):
                 # (Playing does not press anything here.)
                 self.pad.set_enabled(not running)
+            self.backdrop.paused = running
             if running:
                 secs = int(time.time() - self.started_at) if self.started_at else 0
                 fps = last_fps() if secs > 5 or not self.started_at else None
