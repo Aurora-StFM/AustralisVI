@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Valhalla launcher, by Slaktarn.
+"""AustralisVI launcher: a fork of SlaktarnVI's Valhalla launcher, by Slaktarn.
 
 Settings before the game starts (picture, AMD FSR upscaling and frame
 generation, controls), a system check, tools and Play / Stop. It starts the
@@ -691,11 +691,14 @@ def card_display_name() -> str | None:
         return None
 
 
-# Started from SlaktarnVI.AppImage (its runtime names the file): read-only, with the DLLs inside, and
+# Started from AustralisVI.AppImage (its runtime names the file): read-only, with the DLLs inside, and
 # updated by downloading the new file, not by git. VERSION in it says which release it is.
 APPIMAGE = os.environ.get("APPIMAGE") or None
-RELEASES_URL = "https://github.com/Slaktarn700/SlaktarnVI/releases/latest"
-LATEST_API = "https://api.github.com/repos/Slaktarn700/SlaktarnVI/releases/latest"
+# AustralisVI is a fork of SlaktarnVI: its releases, not upstream's (an upstream AppImage would replace it).
+APP = "AustralisVI"
+REPO = "Aurora-StFM/AustralisVI"
+RELEASES_URL = f"https://github.com/{REPO}/releases/latest"
+LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 
 
 def bundled_version() -> str:
@@ -718,7 +721,7 @@ def release_note(latest: str, have: str) -> str:
     new, old = release_order(latest), release_order(have)
     if new is None or old is None or new <= old:
         return ""
-    return f"SlaktarnVI {latest} is out (this is {have}). Download the new SlaktarnVI.AppImage from here or from TOOLS."
+    return f"{APP} {latest} is out (this is {have}). Download the new {APP}.AppImage from here or from TOOLS."
 
 
 def update_note(count_text: str) -> str:
@@ -1218,7 +1221,8 @@ def run_window() -> int:
     )
 
     app = QApplication(sys.argv)
-    app.setApplicationName("Valhalla")
+    app.setApplicationName(APP)
+    app.setDesktopFileName("australisvi")
     app.setStyleSheet(STYLE)
     begin_log()
 
@@ -1443,7 +1447,7 @@ def run_window() -> int:
             self.stopping = False
             self.tool: QProcess | None = None
             self.closing = False
-            self.setWindowTitle("Valhalla")
+            self.setWindowTitle(APP)
             self.resize(1120, 740)
             self.setMinimumSize(980, 640)
             self.backdrop = Backdrop()
@@ -1455,7 +1459,10 @@ def run_window() -> int:
             # The top bar.
             bar = QHBoxLayout()
             bar.setContentsMargins(40, 18, 40, 0)
-            bar.addWidget(label("VALHALLA", "wordmark"))
+            wordmark = label(APP.upper(), "wordmark")
+            # Qt's size hint leaves out the style's letter spacing (3px a letter): room for it.
+            wordmark.setMinimumWidth(wordmark.sizeHint().width() + 3 * len(APP))
+            bar.addWidget(wordmark)
             bar.addSpacing(34)
             self.stack = QStackedWidget()
             self.nav = QButtonGroup(self)
@@ -1477,7 +1484,7 @@ def run_window() -> int:
             self.side_status = label("", "credit")
             bar.addWidget(self.side_status)
             bar.addSpacing(18)
-            bar.addWidget(label("by Slaktarn", "credit"))
+            bar.addWidget(label("fork of SlaktarnVI", "credit"))
             v.addLayout(bar)
             v.addWidget(self.stack, 1)
 
@@ -1649,7 +1656,7 @@ def run_window() -> int:
             self.stack.addWidget(area)
 
         def build_system(self) -> None:
-            area, v = page("System", "What Valhalla found on this PC.")
+            area, v = page("System", f"What {APP} found on this PC.")
             rows = group(v, "The game")
             self.game_label = label(str(self.s.game_path()), "rowdesc")
             cell = QWidget()
@@ -1665,7 +1672,7 @@ def run_window() -> int:
             find.clicked.connect(lambda: self.find_game(ask_first=False))
             ch.addWidget(find)
             rows.add("Game folder", "Your own copy of the game (the folder with its executable). "
-                     "Valhalla ships without any game files.", cell)
+                     f"{APP} ships without any game files.", cell)
             rows = group(v, "Launcher music")
             self.music = Toggle()
             rows.add("Launcher music", "Plays while this window is open: the built-in track, Valhalla nights, or a "
@@ -1734,9 +1741,9 @@ def run_window() -> int:
             self.update_button.setObjectName("ghost")
             self.update_button.clicked.connect(self.update_now)
             self.update_button.setEnabled(bool(APPIMAGE) or ((ROOT / ".git").is_dir() and (ROOT / "install.sh").is_file()))
-            rows.add("Update SlaktarnVI",
-                     f"This is SlaktarnVI {bundled_version() or '(unknown version)'}. Opens the download page of the newest "
-                     "SlaktarnVI.AppImage: put it in place of this file. Your settings, saves and caches are kept."
+            rows.add(f"Update {APP}",
+                     f"This is {APP} {bundled_version() or '(unknown version)'}. Opens the download page of the newest "
+                     f"{APP}.AppImage: put it in place of this file. Your settings, saves and caches are kept."
                      if APPIMAGE else
                      "Brings it up to date (git pull) and builds again what changed: the program, its "
                      "shaders and the DLLs. Restart the launcher afterwards. The same as running install.sh again.",
@@ -1907,7 +1914,7 @@ def run_window() -> int:
             self.suggest_line.setText(f"Suggested for this PC: {name} ({why})." + ("" if s.preset == name else
                                       f"  You have {s.preset}."))
             bad = [what for what, _, ok in system_info() if not ok]
-            self.checks_line.setText("Everything Valhalla needs is in place." if not bad
+            self.checks_line.setText(f"Everything {APP} needs is in place." if not bad
                                      else "Missing: " + ", ".join(bad) + "  (see System)")
             for w in self.toggles():
                 w.update()
@@ -1935,7 +1942,7 @@ def run_window() -> int:
         # Play, stop and the status.
         def play(self) -> None:
             if game_pids():
-                QMessageBox.information(self, "Valhalla", "The game is running already.")
+                QMessageBox.information(self, APP, "The game is running already.")
                 return
             missing = [f"{what}: {found}" for what, found, ok in system_info() if not ok and what in
                        ("Proton", "Game files", "The program", "Launch script", "Resizable BAR",
@@ -1944,7 +1951,7 @@ def run_window() -> int:
                 missing = [m for m in missing if not m.startswith("Game files")]
             if missing:
                 log("Play: not started, " + "; ".join(missing))
-                QMessageBox.warning(self, "Valhalla", "The game cannot start yet.\n\n" + "\n".join(missing))
+                QMessageBox.warning(self, APP, "The game cannot start yet.\n\n" + "\n".join(missing))
                 return
             self.read_settings()
             self.s.save()
@@ -1970,7 +1977,7 @@ def run_window() -> int:
                                              stdout=said, stderr=subprocess.STDOUT, start_new_session=True)
             except OSError as e:
                 log(f"the start script did not start: {e}")
-                QMessageBox.warning(self, "Valhalla", f"The start script did not start: {e}")
+                QMessageBox.warning(self, APP, f"The start script did not start: {e}")
                 return
             finally:
                 if said is not subprocess.DEVNULL:
@@ -1998,7 +2005,7 @@ def run_window() -> int:
             self.last_session_text = None
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Warning)
-            box.setWindowTitle("Valhalla")
+            box.setWindowTitle(APP)
             box.setText(f"The game stopped by itself after {secs // 60}:{secs % 60:02d}.\n\n" + private(why))
             copy = box.addButton("Copy a report", QMessageBox.ActionRole)
             logs = box.addButton("Open the logs", QMessageBox.ActionRole)
@@ -2006,7 +2013,7 @@ def run_window() -> int:
             box.exec()
             if box.clickedButton() is copy:
                 self.copy_report()
-                QMessageBox.information(self, "Valhalla", "The report is on the clipboard: paste it into an issue on GitHub. "
+                QMessageBox.information(self, APP, "The report is on the clipboard: paste it into an issue on GitHub. "
                                         "Read it first; your folder's name is left out.")
             elif box.clickedButton() is logs:
                 self.open_path(LOG_DIR)
@@ -2081,7 +2088,7 @@ def run_window() -> int:
             self.tick()
             self.console_out.appendPlainText(f"\nFailed: {reason}")
             if updating is not None:
-                QMessageBox.warning(self, "Valhalla", f"The update failed: {reason}.\n\nIts output is in TOOLS.")
+                QMessageBox.warning(self, APP, f"The update failed: {reason}.\n\nIts output is in TOOLS.")
 
         def run_steps(self, steps: list[list[str]], env: dict[str, str]) -> None:
             if not steps:
@@ -2089,7 +2096,7 @@ def run_window() -> int:
                 if getattr(self, "updating", None) is not None:
                     before, self.updating = self.updating, None
                     after = Path(__file__).stat().st_mtime if Path(__file__).exists() else 0
-                    QMessageBox.information(self, "Valhalla", "The update is done." + (
+                    QMessageBox.information(self, APP, "The update is done." + (
                         "\n\nThe launcher itself was updated: close it and start it again." if after != before else
                         "") + "\n\nIts output is in TOOLS.")
                 self.refresh()
@@ -2134,7 +2141,7 @@ def run_window() -> int:
 
         def find_game(self, ask_first: bool) -> bool:
             """Looks for the game in the usual places and offers what it found; whether one was taken."""
-            if ask_first and QMessageBox.question(self, "Valhalla", "The game's folder is not set. Look for it in the "
+            if ask_first and QMessageBox.question(self, APP, "The game's folder is not set. Look for it in the "
                                                   "usual places (home, Games, Steam's libraries, other drives)?") != QMessageBox.Yes:
                 return False
             QApplication.setOverrideCursor(Qt.WaitCursor)
@@ -2143,16 +2150,16 @@ def run_window() -> int:
             finally:
                 QApplication.restoreOverrideCursor()
             if not found:
-                QMessageBox.information(self, "Valhalla", "No copy of the game was found in the usual places. Choose its "
+                QMessageBox.information(self, APP, "No copy of the game was found in the usual places. Choose its "
                                         "folder with SYSTEM, Game folder, Change.")
                 return False
             if len(found) == 1:
                 chosen = str(found[0])
-                if QMessageBox.question(self, "Valhalla", f"Found:\n\n{private(chosen)}\n\nUse this folder?") != QMessageBox.Yes:
+                if QMessageBox.question(self, APP, f"Found:\n\n{private(chosen)}\n\nUse this folder?") != QMessageBox.Yes:
                     return False
             else:
                 from PySide6.QtWidgets import QInputDialog
-                chosen, ok = QInputDialog.getItem(self, "Valhalla", "Copies of the game found; which one?",
+                chosen, ok = QInputDialog.getItem(self, APP, "Copies of the game found; which one?",
                                                   [str(p) for p in found], 0, False)
                 if not ok:
                     return False
@@ -2234,7 +2241,7 @@ def run_window() -> int:
             if self.tool is not None:
                 return
             if game_pids():
-                QMessageBox.information(self, "Valhalla", "Close the game first.")
+                QMessageBox.information(self, APP, "Close the game first.")
                 return
             self.console_out.clear()
             self.update_button.setEnabled(False)
@@ -2248,7 +2255,7 @@ def run_window() -> int:
             """Opens the user's controls.ini, made from larp's example the first time (with the mouse
             values the launcher set kept)."""
             if not keys_file_from_example():
-                QMessageBox.warning(self, "Valhalla", f"The keys file could not be made from the example in "
+                QMessageBox.warning(self, APP, f"The keys file could not be made from the example in "
                                     f"{ROOT / 'docs'}.")
                 return
             self.open_path(CONTROLS_INI)
@@ -2257,14 +2264,14 @@ def run_window() -> int:
             if self.tool is not None:
                 return
             if game_pids():
-                QMessageBox.information(self, "Valhalla", "Close the game first.")
+                QMessageBox.information(self, APP, "Close the game first.")
                 return
             there = [p for p in caches() if p.exists()]
             if not there:
-                QMessageBox.information(self, "Valhalla", "There are no caches to clear.")
+                QMessageBox.information(self, APP, "There are no caches to clear.")
                 return
             gb = sum(folder_bytes(p) for p in there) / (1 << 30)
-            if QMessageBox.question(self, "Valhalla", f"Delete {gb:.1f} GB of caches?\n\n" + "\n".join(private(str(p)) for p in there)
+            if QMessageBox.question(self, APP, f"Delete {gb:.1f} GB of caches?\n\n" + "\n".join(private(str(p)) for p in there)
                                     + "\n\nYour saves and settings are kept. The next start makes the pipelines again "
                                     "at the menu (some minutes). This cannot be undone.") != QMessageBox.Yes:
                 return
@@ -2272,12 +2279,12 @@ def run_window() -> int:
                 shutil.rmtree(p, ignore_errors=True)
             log("caches cleared: " + ", ".join(str(p) for p in there))
             self.refresh()
-            QMessageBox.information(self, "Valhalla", "The caches are cleared.")
+            QMessageBox.information(self, APP, "The caches are cleared.")
 
         def closeEvent(self, event: object) -> None:
             """Closing stops a Tools job that is still running: said first, and the job's end is not acted on."""
             if self.tool is not None and self.tool.state() != QProcess.NotRunning:
-                if QMessageBox.question(self, "Valhalla", "A job in Tools is still running. Closing the launcher "
+                if QMessageBox.question(self, APP, "A job in Tools is still running. Closing the launcher "
                                         "stops it, and it starts over the next time.\n\nClose anyway?") != QMessageBox.Yes:
                     event.ignore()
                     return
@@ -2371,12 +2378,12 @@ def run_window() -> int:
             if not chosen:
                 return
             if game_exe(Path(chosen)) is None:
-                QMessageBox.warning(self, "Valhalla", "There is no game executable in that folder"
+                QMessageBox.warning(self, APP, "There is no game executable in that folder"
                                     + (f" ({os.environ['GAME_EXE']}, named by GAME_EXE)." if os.environ.get("GAME_EXE") else "."))
                 return
             fault = folder_fault(Path(chosen))
             if fault:
-                QMessageBox.warning(self, "Valhalla", f"That folder cannot be used: {fault}.")
+                QMessageBox.warning(self, APP, f"That folder cannot be used: {fault}.")
                 return
             self.s.game_dir = chosen
             self.s.save()
@@ -2386,7 +2393,7 @@ def run_window() -> int:
 
         def open_path(self, path: Path) -> None:
             if not path.exists():
-                QMessageBox.information(self, "Valhalla", f"{path} does not exist yet.")
+                QMessageBox.information(self, APP, f"{path} does not exist yet.")
                 return
             subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
@@ -2513,10 +2520,10 @@ def selftest() -> int:
     assert last_fps_of(tail) == "55.6 fps real · 18.0 ms a frame · 6745 draws", last_fps_of(tail)
     assert why_it_ended("a\nlarp-linux: no dll\nexit 1") == "no dll"
     # The AppImage's update note: only for another release than its own.
-    assert release_note("2026-12-09", "2026-12-08.3").startswith("SlaktarnVI 2026-12-09 is out")
+    assert release_note("2026-12-09", "2026-12-08.3").startswith("AustralisVI 2026-12-09 is out")
     assert release_note("2026-12-08.3", "2026-12-08.3") == "" and release_note("", "x") == "" and release_note("x", "") == ""
     assert release_note("2026-12-08.2", "2026-12-08.3") == "", "an older release marked latest says nothing"
-    assert release_note("2026-12-08.10", "2026-12-08.9").startswith("SlaktarnVI 2026-12-08.10")
+    assert release_note("2026-12-08.10", "2026-12-08.9").startswith("AustralisVI 2026-12-08.10")
     assert release_note("2026-12-09", "2026-12-08.3") and release_order("2026-12-08") == (2026, 12, 8, 0)
     # FSR 4 asked of Proton with FSR4_UPGRADE on every card (the runtime takes 3.1 itself where the
     # card's driver does not run 4); FSR 3.1 forced only by choice.

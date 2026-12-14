@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=AustralisVI
+GenericName=larp launcher
+Comment=larp under Proton on Linux and AMD Radeon (a fork of SlaktarnVI)
+Exec=AppRun
+Icon=australisvi
+Terminal=false
+Categories=Game;

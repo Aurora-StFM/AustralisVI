@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=SlaktarnVI
-GenericName=Valhalla launcher
-Comment=larp on Linux and AMD Radeon: Xbox Series games under Proton
-Exec=AppRun
-Icon=australisvi
-Terminal=false
-Categories=Game;

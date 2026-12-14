@@ -1,4 +1,13 @@
 <p align="center">
+  <img src="linux/appimage/australisvi.svg" alt="AustralisVI icon" width="128">
+</p>
+
+> **AustralisVI** is a personal fork of [SlaktarnVI](https://github.com/Slaktarn700/SlaktarnVI) by Slaktarn.
+> It adds its own features on top (planned: other larp builds as runners, a controller-friendly launcher,
+> SteamOS integration and cloud saves). Everything below is SlaktarnVI's documentation, with the
+> download and install links pointing at this fork. Report problems with AustralisVI here, not upstream.
+
+<p align="center">
   <img src="docs/assets/banner-2.svg" alt="SlaktarnVI: Valhalla, by Slaktarn. An Xbox Series compatibility layer for Linux and AMD Radeon." width="100%">
 </p>
 
@@ -42,8 +51,8 @@ Windows and NVIDIA or Intel cards are not supported. Resizable BAR is in the BIO
 
 The easiest way: one file, nothing to build.
 
-1. Download **`SlaktarnVI.AppImage`** from the [newest release](https://github.com/Slaktarn700/SlaktarnVI/releases/latest).
-2. Make it runnable: right-click it, Properties, "Is executable" (or `chmod +x SlaktarnVI.AppImage`).
+1. Download **`AustralisVI.AppImage`** from the [newest release](https://github.com/Aurora-StFM/AustralisVI/releases/latest).
+2. Make it runnable: right-click it, Properties, "Is executable" (or `chmod +x AustralisVI.AppImage`).
 3. Double-click it. The launcher opens; on its first start it asks where your game is.
 
 It holds the launcher, the program, its shaders, AMD FSR and Microsoft's shader compiler (what else is in it and
@@ -53,14 +62,14 @@ place of the old one keeps them; the launcher says when a newer one is out (**TO
 download page).
 
 If it does not start and says FUSE is missing, install your system's `fuse3` package, or start it with
-`./SlaktarnVI.AppImage --appimage-extract-and-run`. It needs a system from 2021 or later (glibc 2.34).
+`./AustralisVI.AppImage --appimage-extract-and-run`. It needs a system from 2021 or later (glibc 2.34).
 
 ## Install from source
 
 Open a terminal and paste:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Slaktarn700/SlaktarnVI/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Aurora-StFM/AustralisVI/main/install.sh | bash
 ```
 
 It checks your PC first and asks before it installs anything. Then it:
@@ -203,7 +212,7 @@ playing, they left the lighting and textures wrong. High and Ultra are not offer
 
 **2026-12-08.3**
 
-- **SlaktarnVI.AppImage:** download one file and run it; nothing to build. See Download above.
+- **AustralisVI.AppImage:** download one file and run it; nothing to build. See Download above.
 - **FSR 4 frame generation on RX 9000 cards, without the ghost:** with FSR 4 and FSR frame generation on, the
   launcher starts the game on GE-Proton 11-16 or newer (when installed) and tells Wine that the program runs on
   Windows 11, which AMD's machine-learning frame generation needs. The trail behind the car while driving is gone.
@@ -317,7 +326,7 @@ playing, they left the lighting and textures wrong. High and Ultra are not offer
 | It ends without a word | Started from VS Code or another Electron program it can inherit a realtime limit of 0: start it from its own terminal or the menu |
 | The mouse is stuck | F2, F1 or Alt+Tab |
 
-To report a problem, open an [issue](https://github.com/Slaktarn700/SlaktarnVI/issues) with what you did and
+To report a problem, open an [issue](https://github.com/Aurora-StFM/AustralisVI/issues) with what you did and
 **Copy a report** from the launcher's TOOLS. Read it first; your folder names are left out. The logs are in
 `~/.local/share/larp-linux/logs/`: `larp.log` for the game, `launcher.log` for the launcher. Please post no game
 files, screenshots of the game, or links to them.

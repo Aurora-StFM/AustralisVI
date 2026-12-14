@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# SlaktarnVI from nothing to PLAY, in one command, and the same command to update:
+# AustralisVI from nothing to PLAY, in one command, and the same command to update:
 #
-#   curl -fsSL https://raw.githubusercontent.com/Slaktarn700/SlaktarnVI/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Aurora-StFM/AustralisVI/main/install.sh | bash
 #
 # or ./install.sh in a clone. It checks the PC first (an AMD Radeon with resizable BAR, Steam's
 # Proton Experimental), offers to install what the system lacks (it asks first; sudo asks for your
-# password), then: the source in ~/SlaktarnVI (cloned, or brought up to date), the program (larp,
+# password), then: the source in ~/AustralisVI (cloned, or brought up to date), the program (larp,
 # built here from its source), the Windows DLLs, your game's folder, and an entry in your
 # applications menu. Steps already done are skipped or quick.
 #
 # Options:
 #   --game <folder>   your copy of the game (else it asks, or you choose it in the launcher)
-#   --dir <folder>    where the source goes (default ~/SlaktarnVI)
+#   --dir <folder>    where the source goes (default ~/AustralisVI)
 #   --yes             yes to every question (installs packages)
 #   --check           says what is there and what is missing, changes nothing
 #   --no-fsr --no-menu --no-launch
@@ -20,7 +20,7 @@ set -euo pipefail
 # (All of it in one function, called on the last line: piped from curl, bash has read the whole
 # script before any of it runs, and nothing it starts can read the rest of it.)
 main() {
-    REPO="${VALHALLA_REPO:-https://github.com/Slaktarn700/SlaktarnVI}"
+    REPO="${VALHALLA_REPO:-https://github.com/Aurora-StFM/AustralisVI}"
     say() { printf '\n%s\n' "== $*"; }
     note() { printf '   %s\n' "$*"; }
     fail() { printf '\nVALHALLA: %s\n' "$*" >&2; exit 1; }
@@ -44,7 +44,7 @@ main() {
     done
     here="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd || true)"
     if [[ -z "$DIR" ]]; then
-        if [[ -n "$here" && -f "$here/.larp-root" && -f "$here/linux/run.sh" ]]; then DIR="$here"; else DIR="$HOME/SlaktarnVI"; fi
+        if [[ -n "$here" && -f "$here/.larp-root" && -f "$here/linux/run.sh" ]]; then DIR="$here"; else DIR="$HOME/AustralisVI"; fi
     fi
     # Questions go to the terminal, not to the pipe from curl; without one, every answer is no.
     tty=/dev/null
@@ -57,7 +57,7 @@ main() {
         [[ "$answer" == [yY]* ]]
     }
 
-    printf '%s\n' "SlaktarnVI installer: from nothing to PLAY. Steps already done are skipped." \
+    printf '%s\n' "AustralisVI installer: from nothing to PLAY. Steps already done are skipped." \
                   "The first time takes 10 to 20 minutes and roughly 1.5 GB of downloads (Rust, Microsoft's Windows SDK for the build, the DLLs)."
 
     # 1. What no download can mend: the card, and Steam's Proton.
@@ -68,7 +68,7 @@ main() {
         total="$(cat "$dev/mem_info_vram_total" 2>/dev/null || echo 0)"
         if (( total > most )); then card="$dev"; most=$total; seen="$(cat "$dev/mem_info_vis_vram_total" 2>/dev/null || echo 0)"; fi
     done
-    [[ -n "$card" ]] || fail "no AMD Radeon card was found. SlaktarnVI runs on AMD Radeon only (RDNA 3 or 4 recommended)."
+    [[ -n "$card" ]] || fail "no AMD Radeon card was found. AustralisVI runs on AMD Radeon only (RDNA 3 or 4 recommended)."
     (( seen >= most )) || fail "resizable BAR is off: the processor reaches $((seen >> 20)) of the card's $((most >> 20)) MB.
    Turn on 'Above 4G Decoding' and 'Re-Size BAR' (or 'Smart Access Memory') in the BIOS, then run this again."
     note "AMD Radeon with $((most >> 20)) MB, resizable BAR on"
@@ -166,7 +166,7 @@ main() {
         note "not there yet: $DIR"
         exit 0
     elif [[ -e "$DIR" && -n "$(ls -A "$DIR" 2>/dev/null)" ]]; then
-        fail "$DIR is there and is not SlaktarnVI: choose another folder with --dir"
+        fail "$DIR is there and is not AustralisVI: choose another folder with --dir"
     else
         git clone -q "$REPO" "$DIR" || fail "git clone failed"
         note "cloned into $DIR"
@@ -235,12 +235,12 @@ PY
         cp "$L/appimage/australisvi.svg" "$icons/australisvi.svg"
         while IFS= read -r line || [[ -n "$line" ]]; do
             if [[ "$line" == Exec=* ]]; then printf 'Exec="%s"\n' "$DIR/linux/valhalla.sh"; else printf '%s\n' "$line"; fi
-        done < "$L/slaktarnvi.desktop" > "$apps/slaktarnvi.desktop"
-        note "in your applications menu: SlaktarnVI"
+        done < "$L/australisvi.desktop" > "$apps/australisvi.desktop"
+        note "in your applications menu: AustralisVI"
     fi
 
     say "Ready"
-    note "Start it:   your applications menu, SlaktarnVI (or $DIR/linux/valhalla.sh)"
+    note "Start it:   your applications menu, AustralisVI (or $DIR/linux/valhalla.sh)"
     note "Play:       choose a preset (Smooth), then PLAY. The first start makes the pipelines at the menu (some minutes)."
     note "Update:     the same command you used now (or $DIR/install.sh)"
     note "Problems:   TOOLS, Copy a report, in the launcher; and $REPO/issues"

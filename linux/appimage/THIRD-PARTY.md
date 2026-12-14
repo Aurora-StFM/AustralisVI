@@ -1,6 +1,6 @@
-# What else is in SlaktarnVI.AppImage
+# What else is in AustralisVI.AppImage
 
-SlaktarnVI itself (the launcher, `larp.exe` and its shaders) is GPL-3.0-or-later; its source is the
+AustralisVI itself (the launcher, `larp.exe` and its shaders) is GPL-3.0-or-later; its source is the
 repository this AppImage was built from (`LICENSE` beside this file). No game files are in it, and
 no Proton: Proton comes from Steam.
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes SlaktarnVI.AppImage from a build of this repository:
+# Makes AustralisVI.AppImage from a build of this repository:
 #   linux/setup-build.sh   (larp.exe and its shaders in target/)
 #   linux/setup-dlls.sh    (AMD FidelityFX in linux/keep/fidelityfx, Microsoft's compilers beside larp.exe)
 #   linux/appimage/build.sh <downloads folder> [output folder]
@@ -47,12 +47,12 @@ for f in "$release/larp.exe" "$release/d3dcompiler_47.dll" "$release/dxil.dll" "
          "$root/linux/keep/fidelityfx/amd_fidelityfx_framegeneration_dx12.dll"; do
   [[ -e "$f" ]] || fail "missing $f (linux/setup-build.sh, then linux/setup-dlls.sh)"
 done
-version="$(sed -nE 's/.*None => "SLAKTARNVI ([^"]+)".*/\1/p' "$root/crates/larp-gpu/src/overlay/slaktarn.rs")"
+version="$(sed -nE 's/.*None => "AUSTRALISVI ([^"]+)".*/\1/p' "$root/crates/larp-gpu/src/overlay/slaktarn.rs")"
 [[ -n "$version" ]] || fail "no version in crates/larp-gpu/src/overlay/slaktarn.rs"
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-app="$work/SlaktarnVI.AppDir"
+app="$work/AustralisVI.AppDir"
 mkdir -p "$app/usr" "$app/app/linux/keep" "$app/app/target/x86_64-pc-windows-msvc/release" "$app/app/docs" "$app/licenses"
 
 # Python, and PySide6 into its site-packages (wheels are zip files).
@@ -78,7 +78,7 @@ for p in list(site.rglob("__pycache__")):
     __import__("shutil").rmtree(p, ignore_errors=True)
 EOF
 
-# SlaktarnVI: the launcher, the scripts, the program, its shaders and the DLLs.
+# AustralisVI: the launcher, the scripts, the program, its shaders and the DLLs.
 cp -r "$root/linux/launcher" "$app/app/linux/launcher"
 rm -rf "$app/app/linux/launcher/__pycache__" "$app/app/linux/launcher/test_valhalla.py"
 for f in run.sh proton-run.sh hw-log.py valhalla.sh; do cp "$root/linux/$f" "$app/app/linux/$f"; done
@@ -101,7 +101,7 @@ cp "$dl/LGPL-2.1-or-later.txt" "$app/licenses/FFmpeg-LGPL-2.1.txt"
 # The AppImage's own parts.
 cp "$here/AppRun" "$app/AppRun"
 chmod +x "$app/AppRun" "$app/app/linux/"*.sh
-cp "$here/slaktarnvi.desktop" "$app/slaktarnvi.desktop"
+cp "$here/australisvi.desktop" "$app/australisvi.desktop"
 cp "$here/australisvi.svg" "$app/australisvi.svg"
 ln -s australisvi.svg "$app/.DirIcon"
 
@@ -110,5 +110,5 @@ tool="$work/appimagetool"
 cp "$dl/appimagetool-x86_64.AppImage" "$tool"
 chmod +x "$tool"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream --runtime-file "$dl/runtime-x86_64" \
-  "$app" "$out/SlaktarnVI.AppImage" >"$work/appimagetool.log" 2>&1 || { cat "$work/appimagetool.log" >&2; fail "appimagetool failed"; }
-echo "made $out/SlaktarnVI.AppImage (SlaktarnVI $version, $(du -h "$out/SlaktarnVI.AppImage" | cut -f1))"
+  "$app" "$out/AustralisVI.AppImage" >"$work/appimagetool.log" 2>&1 || { cat "$work/appimagetool.log" >&2; fail "appimagetool failed"; }
+echo "made $out/AustralisVI.AppImage (AustralisVI $version, $(du -h "$out/AustralisVI.AppImage" | cut -f1))"
