@@ -26,8 +26,11 @@
 > device's own button map, so an Xbox pad, a DualSense and Steam Input's virtual pad all work, and
 > nothing more is installed. The focused control gets a ring and the buttons are named at the bottom
 > while a pad is in use; while the game runs, the launcher ignores the pad. In SteamOS's Game Mode
-> the launcher fills the screen; give its Steam shortcut a plain gamepad layout, not one that turns
-> the sticks into a mouse.
+> the launcher fills the screen. Keep Steam Input on for its Steam shortcut (with a gamepad layout,
+> gyro as you like): the launcher then listens only to Steam's virtual pad, which Steam silences while
+> its menus are open. With Steam Input off, the game and the launcher read the controller directly and
+> also see presses made in Steam's menus; Steam cannot stop that. Choose PlayStation button icons in
+> CONTROLS to keep them with Steam's pad.
 
 <p align="center">
   <img src="docs/assets/banner-2.svg" alt="SlaktarnVI: Valhalla, by Slaktarn. An Xbox Series compatibility layer for Linux and AMD Radeon." width="100%">

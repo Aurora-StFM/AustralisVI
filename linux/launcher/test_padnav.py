@@ -79,6 +79,7 @@ def go(app):
     # One pad seen as two devices (the real one and Steam Input's copy): one move, not two.
     class Fake:
         playstation = False
+        steam_virtual = False
         def __init__(self, acts): self.acts = acts
         def read(self): return list(self.acts)
     w.pad_page(1); settle()
@@ -86,6 +87,21 @@ def go(app):
     pad.devices["/dev/input/js9"] = (Fake([("rb", True), ("rb", False)]), None)
     pad.readable("/dev/input/js8"); pad.readable("/dev/input/js9"); settle()
     assert w.stack.currentIndex() == 2, w.stack.currentIndex()
+    del pad.devices["/dev/input/js8"], pad.devices["/dev/input/js9"]
+    # With Steam Input's pad there, the real controller is not listened to (Steam's menus leak otherwise).
+    class Real(Fake):
+        steam_virtual = False
+    class Virtual(Fake):
+        steam_virtual = True
+    pad.devices["/dev/input/js8"] = (Real([("rb", True), ("rb", False)]), None)
+    pad.readable("/dev/input/js8"); settle()
+    assert w.stack.currentIndex() == 3  # alone, the real one is listened to
+    pad.devices["/dev/input/js9"] = (Virtual([]), None)
+    pad.readable("/dev/input/js8"); settle()
+    assert w.stack.currentIndex() == 3, "the real pad was listened to beside Steam's"
+    pad.devices["/dev/input/js9"] = (Virtual([("rb", True), ("rb", False)]), None)
+    pad.readable("/dev/input/js9"); settle()
+    assert w.stack.currentIndex() == 4
     del pad.devices["/dev/input/js8"], pad.devices["/dev/input/js9"]
     print("padnav ok")
     return 0

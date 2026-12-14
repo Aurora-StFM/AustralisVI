@@ -10,7 +10,8 @@
 
 While a pad is in use the focused control has a clear ring and a line of button hints shows at the
 bottom; a mouse click hides them again. While the game runs the pad is left alone (the devices are
-closed), so playing does not press anything here.
+closed), so playing does not press anything here. With Steam Input on, only Steam's virtual pad is
+listened to, not the real controller under it: Steam silences its own pad while its menus are open.
 """
 from __future__ import annotations
 
@@ -102,6 +103,10 @@ class PadNavigator(QObject):
         actions = dev.read()
         if actions is None:
             self.drop(path)
+            return
+        if not dev.steam_virtual and any(d.steam_virtual for d, _ in self.devices.values()):
+            # Steam Input's pad is there: the real controller under it is Steam's, which it keeps quiet
+            # while its menus are open only on its own pad. (Read anyway, so nothing queues up.)
             return
         for action, pressed in actions:
             now = time.monotonic()

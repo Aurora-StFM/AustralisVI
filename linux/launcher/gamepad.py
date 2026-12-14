@@ -91,11 +91,31 @@ class Translator:
                 out.append((action, False))
 
 
+# Steam Input's virtual pad (SDL's USB_VENDOR_VALVE, USB_PRODUCT_STEAM_VIRTUAL_GAMEPAD).
+STEAM_VIRTUAL = (0x28DE, 0x11FF)
+
+
+def usb_ids(path: str, sys_input: str = "/sys/class/input") -> tuple[int, int] | None:
+    """A joystick device's vendor and product, from sysfs."""
+    base = os.path.join(sys_input, os.path.basename(path), "device", "id")
+    try:
+        with open(os.path.join(base, "vendor")) as v, open(os.path.join(base, "product")) as p:
+            return int(v.read().strip(), 16), int(p.read().strip(), 16)
+    except (OSError, ValueError):
+        return None
+
+
 class Device:
     """An open /dev/input/js* that is a gamepad (it has a south button)."""
 
-    def __init__(self, path: str, fd: int, name: str, translator: Translator) -> None:
-        self.path, self.fd, self.name, self.translator = path, fd, name, translator
+    def __init__(self, path: str, fd: int, name: str, translator: Translator, ids: tuple[int, int] | None = None) -> None:
+        self.path, self.fd, self.name, self.translator, self.ids = path, fd, name, translator, ids
+
+    @property
+    def steam_virtual(self) -> bool:
+        """Steam Input's pad. While Steam Input runs, the real controller under it is a device too, and
+        Steam cannot keep it quiet while its menus are open: only this one should be listened to."""
+        return self.ids == STEAM_VIRTUAL
 
     @property
     def playstation(self) -> bool:
@@ -144,7 +164,7 @@ def open_device(path: str) -> Device | None:
         # (Not a gamepad: a joystick of another kind, or motion sensors.)
         os.close(fd)
         return None
-    return Device(path, fd, name.split(b"\0", 1)[0].decode(errors="replace"), Translator(btnmap, axmap))
+    return Device(path, fd, name.split(b"\0", 1)[0].decode(errors="replace"), Translator(btnmap, axmap), usb_ids(path))
 
 
 def device_paths() -> list[str]:
@@ -211,6 +231,15 @@ def selftest() -> None:
     deck = Translator([BTN_SOUTH, BTN_DPAD_UP, BTN_DPAD_DOWN], [])
     assert deck.feed(ev(JS_BUTTON, 2, 1) + ev(JS_BUTTON, 1, 1)[:4]) == [("down", True)]
     assert Device("x", -1, "Sony Interactive Entertainment DualSense Wireless Controller", deck).playstation
+    assert Device("x", -1, "Microsoft X-Box 360 pad 0", deck, (0x28DE, 0x11FF)).steam_virtual
+    assert not Device("x", -1, "DualSense", deck, (0x054C, 0x0CE6)).steam_virtual
+    import tempfile
+    with tempfile.TemporaryDirectory() as t:
+        os.makedirs(os.path.join(t, "js3", "device", "id"))
+        for f, v in (("vendor", "28de\n"), ("product", "11ff\n")):
+            with open(os.path.join(t, "js3", "device", "id", f), "w") as out:
+                out.write(v)
+        assert usb_ids("/dev/input/js3", t) == STEAM_VIRTUAL and usb_ids("/dev/input/js4", t) is None
     assert not Device("x", -1, "Microsoft X-Box 360 pad", deck).playstation
     # Moving the focus: a page of rows (title left, control right) under a bar of tabs.
     tabs = [(f"tab{i}", (100 + 120 * i, 10, 100, 30)) for i in range(4)]
