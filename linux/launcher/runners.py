@@ -1,0 +1,293 @@
+"""Runners: which larp build PLAY starts.
+
+AustralisVI's own build (this repository's larp.exe, through linux/run.sh), or another larp folder
+that has its own Linux start script, linux/run.sh, in the layout larpcity/larp's Linux scripts use:
+
+- a LarpCity release (bin/larp.exe beside linux/run.sh), or
+- a source checkout that was built (target/x86_64-pc-windows-msvc/release/larp.exe), such as
+  larp-amd-linux.
+
+Such a runner is started with its own run.sh (umu-run and the Proton it picks), in a folder of its
+own (LARP_HOME: its Proton prefix, caches and log), because builds that translate shaders
+differently must not share caches. Its saves are not its own: data/<title>/storage in that folder
+is a link to the saves AustralisVI's own build uses, so every runner plays the same game.
+
+Pure logic, no Qt: tested by `selftest()`.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+BUILTIN = "builtin"
+WINDOWS_EXE = Path("target") / "x86_64-pc-windows-msvc" / "release" / "larp.exe"
+
+
+@dataclass(frozen=True)
+class Runner:
+    key: str  # BUILTIN, or the runner's folder (absolute)
+    name: str
+    kind: str  # "builtin", "release" (bin/larp.exe) or "checkout" (a built source tree)
+    folder: Path | None = None
+
+    @property
+    def builtin(self) -> bool:
+        return self.kind == "builtin"
+
+    def exe(self) -> Path | None:
+        if self.folder is None:
+            return None
+        return self.folder / ("bin/larp.exe" if self.kind == "release" else WINDOWS_EXE)
+
+    def script(self) -> Path | None:
+        return None if self.folder is None else self.folder / "linux" / "run.sh"
+
+    def setup_script(self) -> Path | None:
+        return None if self.folder is None else self.folder / "linux" / "setup.sh"
+
+    def problem(self) -> str:
+        """Why it cannot start ("" when it can)."""
+        if self.builtin:
+            return ""
+        if self.folder is None or not self.folder.is_dir():
+            return "its folder is gone"
+        if not self.script().is_file():
+            return "no linux/run.sh in it"
+        if not self.exe().is_file():
+            return "not built yet (no larp.exe): build it with its linux/build.sh" if self.kind == "checkout" else "no bin/larp.exe in it"
+        return ""
+
+
+def detect(folder: Path) -> Runner | None:
+    """The runner in `folder`, or None when it is not a larp folder with a Linux start script."""
+    try:
+        folder = folder.expanduser().resolve()
+    except OSError:
+        return None
+    if not (folder / "linux" / "run.sh").is_file() or not (folder / "linux" / "common.sh").is_file():
+        # (common.sh: larpcity/larp's script layout; AustralisVI's and SlaktarnVI's own run.sh have none.)
+        return None
+    kind = "release" if (folder / "bin" / "larp.exe").is_file() else "checkout"
+    if kind == "checkout" and not (folder / "Cargo.toml").is_file():
+        return None
+    return Runner(key=str(folder), name=runner_name(folder), kind=kind, folder=folder)
+
+
+def runner_name(folder: Path) -> str:
+    """A name to show: the release's own ("LarpCity v1.2.4-linux"), the checkout's GitHub repository
+    ("larp-amd-linux (StarMrGamer)"), else the folder's name."""
+    try:
+        first = (folder / "README-LINUX.txt").read_text(errors="replace").splitlines()[0]
+        if m := re.match(r"\s*(\S+ v[\w.\-]+)", first):
+            return m.group(1)
+    except (OSError, IndexError):
+        pass
+    try:
+        config = (folder / ".git" / "config").read_text(errors="replace")
+        if m := re.search(r'url\s*=\s*\S*github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?\s*$', config, re.M):
+            return f"{m.group(2)} ({m.group(1)})"
+    except OSError:
+        pass
+    return folder.name
+
+
+def candidates(home: Path | None = None) -> list[Path]:
+    """Where larp folders usually are: the home folder, ~/Games, ~/Downloads, ~/Applications,
+    ~/Projects and VILauncher's projects, a few levels down."""
+    home = home or Path.home()
+    roots = [(home, 1), (home / "Games", 2), (home / "Downloads", 2), (home / "Applications", 2),
+             (home / "Projects", 2), (home / ".local" / "share" / "VILauncher" / "target", 4)]
+    found: list[Path] = []
+    for root, depth in roots:
+        found += _walk(root, depth)
+    return found
+
+
+def _walk(root: Path, depth: int) -> list[Path]:
+    out = []
+    try:
+        entries = [p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")]
+    except OSError:
+        return out
+    for p in entries:
+        if (p / "linux" / "run.sh").is_file():
+            out.append(p)
+        elif depth > 1:
+            out += _walk(p, depth - 1)
+    return out
+
+
+def find(own_root: Path | None = None, home: Path | None = None) -> list[Runner]:
+    """The larp folders found on this PC, without AustralisVI's own."""
+    own = own_root.resolve() if own_root else None
+    runners, seen = [], set()
+    for folder in candidates(home):
+        r = detect(folder)
+        if r and r.key not in seen and (own is None or r.folder != own):
+            seen.add(r.key)
+            runners.append(r)
+    return runners
+
+
+def home_of(runner: Runner, base: Path) -> Path:
+    """The runner's own folder (its LARP_HOME): its name and a short hash of where it is, so two
+    copies of one release do not share."""
+    slug = re.sub(r"[^a-z0-9]+", "-", runner.name.lower()).strip("-") or "runner"
+    return base / f"{slug}-{hashlib.sha1(runner.key.encode()).hexdigest()[:8]}"
+
+
+def link_saves(storage: Path, shared: Path) -> str:
+    """Makes `storage` (a runner's data/<title>/storage) a link to `shared` (the saves of
+    AustralisVI's own build). Saves the runner made by itself before are kept beside it, renamed,
+    never deleted. What was done, for the log ("" when the link was there already)."""
+    shared.mkdir(parents=True, exist_ok=True)
+    if storage.is_symlink():
+        if storage.resolve() == shared.resolve():
+            return ""
+        storage.unlink()
+        storage.symlink_to(shared, target_is_directory=True)
+        return f"saves: {storage} now links to {shared} (it linked elsewhere)"
+    note = ""
+    if storage.is_dir():
+        if any(storage.iterdir()):
+            kept = storage.with_name(f"storage.before-australisvi-{time.strftime('%Y%m%d-%H%M%S')}")
+            storage.rename(kept)
+            note = f" (its own saves kept in {kept.name})"
+        else:
+            storage.rmdir()
+    storage.parent.mkdir(parents=True, exist_ok=True)
+    storage.symlink_to(shared, target_is_directory=True)
+    return f"saves: {storage} links to {shared}" + note
+
+
+# The launcher's settings as larp's own switches, for a runner's run.sh (which hands every LARP_*
+# variable to larp.exe). Not the resolution: larpcity/larp's docs warn that LARP_RESOLUTION crashes
+# Series X builds (int3 at start); larp scales its window by itself.
+def settings_env(*, fullscreen: bool, frame_rate: str, upscaler: str, frame_generation: bool,
+                 keyboard_mouse: bool, prompts: str, mouse_sens: float, mouse_invert_y: bool,
+                 stats: bool) -> dict[str, str]:
+    return {
+        "LARP_DISPLAY_MODE": "borderless" if fullscreen else "windowed",
+        "LARP_FRAME_RATE": frame_rate,
+        "LARP_UPSCALER": "fsr" if upscaler == "fsr" else "off",
+        "LARP_FRAME_GENERATION": "2x" if upscaler == "fsr" and frame_generation else "off",
+        "LARP_FRAME_GENERATOR": "fsr",
+        "LARP_CONTROLS": "auto" if keyboard_mouse else "pad",
+        "LARP_PROMPTS": prompts,
+        "LARP_MOUSE_SENS": f"{mouse_sens:g}",
+        "LARP_MOUSE_INVERT_Y": "1" if mouse_invert_y else "0",
+        "LARP_PERF_OVERLAY": "1" if stats else "0",
+    }
+
+
+def extra_env(text: str) -> dict[str, str]:
+    """The player's own switches for a runner, as typed: `LARP_DS_TRIGGERS=1 LARP_DS_LIGHTBAR=off`
+    (spaces, commas or lines between them). Only names of letters, digits and _."""
+    out = {}
+    for part in re.split(r"[\s,;]+", text.strip()):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):
+                out[k] = v
+    return out
+
+
+# Left out of a runner's environment: what this launcher's own Python, an AppImage around it or a
+# launcher that started it may have set, which would break the Python of umu-run and Proton.
+FOREIGN_ENV = ("PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONSAFEPATH", "QT_PLUGIN_PATH",
+               "QML2_IMPORT_PATH", "LD_LIBRARY_PATH")
+
+
+def clean_env(env: dict[str, str]) -> dict[str, str]:
+    """`env` for a runner: FOREIGN_ENV out, ~/.local/bin (umu-run, winetricks) first on PATH."""
+    out = {k: v for k, v in env.items() if k not in FOREIGN_ENV}
+    local_bin = str(Path.home() / ".local" / "bin")
+    path = [p for p in out.get("PATH", "/usr/local/bin:/usr/bin:/bin").split(":") if p and p != local_bin]
+    out["PATH"] = ":".join([local_bin] + path)
+    return out
+
+
+def setup_command(runner: Runner) -> list[str]:
+    """Its one-time setup (Proton prefix, Microsoft's d3dcompiler_47), with winetricks given the Wine
+    of the Proton its scripts picked (SteamOS has no Wine of its own for winetricks to find)."""
+    script = (
+        'p="$(./linux/setup.sh --check | sed -n "s/^ *proton: *//p")"\n'
+        'if [ -x "$p/files/bin/wine" ]; then export WINE="$p/files/bin/wine" WINESERVER="$p/files/bin/wineserver"; fi\n'
+        'exec ./linux/setup.sh\n'
+    )
+    return ["bash", "-c", f"cd {_quote(str(runner.folder))} && {script}"]
+
+
+def _quote(s: str) -> str:
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def selftest() -> None:
+    import tempfile
+    with tempfile.TemporaryDirectory() as t:
+        home = Path(t)
+        # A LarpCity release in ~/Games, a built checkout in ~, an unbuilt one, and things that are not runners.
+        rel = home / "Games" / "LarpCity" / "Larp"
+        (rel / "linux").mkdir(parents=True)
+        (rel / "bin").mkdir()
+        for f in ("linux/run.sh", "linux/common.sh", "bin/larp.exe"):
+            (rel / f).write_text("x")
+        (rel / "README-LINUX.txt").write_text("LarpCity v1.2.4-linux - Linux / Proton [Test] - READ THIS FIRST\n")
+        co = home / "larp"
+        (co / "linux").mkdir(parents=True)
+        (co / ".git").mkdir()
+        (co / WINDOWS_EXE).parent.mkdir(parents=True)
+        for f in ("linux/run.sh", "linux/common.sh", "Cargo.toml", str(WINDOWS_EXE)):
+            (co / f).write_text("x")
+        (co / ".git" / "config").write_text('[remote "origin"]\n\turl = https://github.com/StarMrGamer/larp-amd-linux\n')
+        raw = home / "Projects" / "larp-raw"
+        (raw / "linux").mkdir(parents=True)
+        for f in ("linux/run.sh", "linux/common.sh", "Cargo.toml"):
+            (raw / f).write_text("x")
+        own = home / "AustralisVI"  # AustralisVI's own tree: its run.sh has no common.sh
+        (own / "linux").mkdir(parents=True)
+        (own / "linux" / "run.sh").write_text("x")
+        found = {r.name: r for r in find(own_root=own, home=home)}
+        assert set(found) == {"LarpCity v1.2.4-linux", "larp-amd-linux (StarMrGamer)", "larp-raw"}, found
+        assert found["LarpCity v1.2.4-linux"].kind == "release" and not found["LarpCity v1.2.4-linux"].problem()
+        assert found["larp-amd-linux (StarMrGamer)"].kind == "checkout" and not found["larp-amd-linux (StarMrGamer)"].problem()
+        assert "not built" in found["larp-raw"].problem()
+        assert detect(own) is None and detect(home / "nothing") is None
+        assert Runner(BUILTIN, "AustralisVI", "builtin").problem() == ""
+        # Each its own folder; the same name in two places is two folders.
+        a = home_of(found["LarpCity v1.2.4-linux"], home / "runners")
+        assert a.name.startswith("larpcity-v1-2-4-linux-") and a != home_of(Runner(str(home / "x"), "LarpCity v1.2.4-linux", "release", home / "x"), home / "runners")
+        # Saves: an empty folder becomes the link; a folder with saves is kept beside it; a link stays.
+        shared = home / "shared" / "storage"
+        st = home / "r1" / "data" / "T" / "storage"
+        assert "links to" in link_saves(st, shared) and st.is_symlink() and st.resolve() == shared.resolve()
+        assert link_saves(st, shared) == ""
+        st2 = home / "r2" / "data" / "T" / "storage"
+        st2.mkdir(parents=True)
+        (st2 / "save0").write_text("mine")
+        note = link_saves(st2, shared)
+        kept = [p for p in st2.parent.iterdir() if p.name.startswith("storage.before-australisvi-")]
+        assert st2.is_symlink() and len(kept) == 1 and (kept[0] / "save0").read_text() == "mine" and "kept" in note
+        st3 = home / "r3" / "data" / "T" / "storage"
+        st3.parent.mkdir(parents=True)
+        st3.mkdir()
+        assert "links to" in link_saves(st3, shared) and st3.is_symlink() and not any(st3.parent.glob("storage.before*"))
+        # Switches.
+        assert extra_env("LARP_DS_TRIGGERS=1, LARP_DS_LIGHTBAR=off\nbad-name=1 nothing") == {"LARP_DS_TRIGGERS": "1", "LARP_DS_LIGHTBAR": "off"}
+        env = clean_env({"PATH": "/usr/bin:" + str(Path.home() / ".local/bin"), "PYTHONHOME": "/tmp/.mount_x/usr", "HOME": "/h"})
+        assert "PYTHONHOME" not in env and env["PATH"].split(":")[0] == str(Path.home() / ".local/bin") and env["PATH"].count(".local/bin") == 1
+        e = settings_env(fullscreen=True, frame_rate="60", upscaler="game", frame_generation=True, keyboard_mouse=False,
+                         prompts="playstation", mouse_sens=1.25, mouse_invert_y=False, stats=False)
+        assert e["LARP_UPSCALER"] == "off" and e["LARP_FRAME_GENERATION"] == "off" and e["LARP_CONTROLS"] == "pad"
+        assert "LARP_RESOLUTION" not in e and e["LARP_MOUSE_SENS"] == "1.25"
+        cmd = setup_command(found["LarpCity v1.2.4-linux"])
+        assert cmd[:2] == ["bash", "-c"] and "setup.sh --check" in cmd[2] and "WINESERVER" in cmd[2]
+
+
+if __name__ == "__main__":
+    selftest()
+    print("runners selftest ok")

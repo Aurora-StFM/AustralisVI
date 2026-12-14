@@ -22,7 +22,7 @@ import signal
 import subprocess
 import sys
 import time
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -42,6 +42,11 @@ EXE = BASE.parent / "target" / "x86_64-pc-windows-msvc" / "release" / "larp.exe"
 if os.environ.get("EXE"):
     EXE = Path(os.environ["EXE"])
 FIDELITYFX = BASE / "keep" / "fidelityfx"
+# Runners (runners.py): other larp builds PLAY can start, each with a folder of its own here.
+sys.path.insert(0, str(HERE))  # (python3 -I leaves the script's own folder out of the path)
+import runners  # noqa: E402
+RUNNERS_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "australisvi" / "runners"
+BUILTIN_LOG = LOG_FILE
 
 
 def game_exe(folder: Path) -> Path | None:
@@ -503,6 +508,9 @@ class Settings:
     music_start: int = 20  # seconds into it
     music_volume: int = 45  # 0 to 100 (music_gain)
     music_muted: bool = False  # the top bar's Mute
+    runner: str = runners.BUILTIN  # which larp PLAY starts: the built-in one, or another's folder (runners.py)
+    runner_folders: list = field(default_factory=list)  # runner folders added by hand
+    runner_env: dict = field(default_factory=dict)  # a runner's folder: the player's own switches for it
 
     def game_path(self) -> Path:
         return Path(self.game_dir).expanduser() if self.game_dir else BASE / "game"
@@ -748,7 +756,10 @@ def stats_style(s: Settings) -> tuple[str, str, str, str]:
 # The settings the game's own menu (F1) changes too, kept in the game's files: the launcher writes
 # them there when one changes here, and reads them back when it opens and when the game ends, so a
 # change made in either place is the one the next game starts with.
-GAME_DATA = STORE / "data" / "7952987A"
+TITLE = "7952987A"
+GAME_DATA = STORE / "data" / TITLE
+# The saves (the title's storage). Other runners' storage folders link here (runners.link_saves).
+SHARED_SAVES = GAME_DATA / "storage"
 GAME_SETTINGS = GAME_DATA / "settings.ini"
 MENU_FILE = GAME_DATA / "menu_style.ini"
 # The menu file's mark that the launcher wrote it: a setting at the menu's default (which the menu
@@ -952,6 +963,73 @@ def launch_env(s: Settings) -> dict[str, str]:
     return env
 
 
+def builtin_runner() -> runners.Runner:
+    return runners.Runner(runners.BUILTIN, f"{APP} (built in)", "builtin")
+
+
+_FOUND: list[runners.Runner] | None = None
+
+
+def found_runners(again: bool = False) -> list[runners.Runner]:
+    """The larp folders on this PC (runners.find), looked for once, or again when asked."""
+    global _FOUND
+    if _FOUND is None or again:
+        _FOUND = runners.find(own_root=ROOT)
+    return _FOUND
+
+
+def current_runner(s: Settings) -> runners.Runner:
+    if s.runner == runners.BUILTIN:
+        return builtin_runner()
+    # (A folder that is gone, or no runner any more, stays chosen and says why it cannot start.)
+    return runners.detect(Path(s.runner)) or runners.Runner(s.runner, Path(s.runner).name, "checkout", Path(s.runner))
+
+
+def known_runners(s: Settings, look: bool = True) -> list[runners.Runner]:
+    """The built-in one, those added by hand, those found, and the chosen one whatever it is."""
+    out, seen = [builtin_runner()], {runners.BUILTIN}
+    more = [runners.detect(Path(f)) for f in s.runner_folders] + (found_runners() if look else [])
+    for r in more + [current_runner(s)]:
+        if r is not None and r.key not in seen:
+            seen.add(r.key)
+            out.append(r)
+    return out
+
+
+def runner_home(r: runners.Runner) -> Path:
+    return STORE if r.builtin else runners.home_of(r, RUNNERS_HOME)
+
+
+def runner_log(r: runners.Runner) -> Path:
+    """The game's log: the built-in one's, or the runner's play.log (its run.sh writes it)."""
+    return BUILTIN_LOG if r.builtin else runner_home(r) / "play.log"
+
+
+def use_runner_log(r: runners.Runner) -> None:
+    """The game's log the window reads (rates, why it ended, the last session): the runner's."""
+    global LOG_FILE
+    LOG_FILE = runner_log(r)
+
+
+def runner_env(s: Settings, r: runners.Runner, base: dict[str, str]) -> dict[str, str]:
+    """A runner's environment: `base` without what would break its Python (runners.clean_env), its
+    folder as LARP_HOME, the launcher's settings as larp's switches, then the player's own."""
+    env = runners.clean_env(base)
+    env["LARP_HOME"] = str(runner_home(r))
+    env.update(runners.settings_env(
+        fullscreen=s.fullscreen, frame_rate=dict(FRAME_CAPS).get(s.frame_cap, "60"), upscaler=s.upscaler,
+        frame_generation=s.frame_generation, keyboard_mouse=s.keyboard_mouse,
+        prompts=dict(BUTTON_ICONS).get(s.button_icons, "xbox"), mouse_sens=mouse_range(s.mouse_sens),
+        mouse_invert_y=s.mouse_invert_y, stats=s.stats_overlay))
+    env.update(runners.extra_env(s.runner_env.get(r.key, "")))
+    return env
+
+
+def runner_ready(r: runners.Runner) -> bool:
+    """Whether its one-time setup made its Proton folder."""
+    return r.builtin or (runner_home(r) / "pfx" / "system.reg").exists()
+
+
 def game_pids() -> list[int]:
     """The game's process: comm `main`, args with `larp.exe run`."""
     out = []
@@ -1077,8 +1155,11 @@ def proton_note(proton: Path) -> str:
     return "not Proton Experimental, which is what was tested"
 
 
-def system_info(game_dir: Path | None = None) -> list[tuple[str, str, bool]]:
-    """(what, found, all right) for the system check."""
+def system_info(game_dir: Path | None = None, runner: runners.Runner | None = None) -> list[tuple[str, str, bool]]:
+    """(what, found, all right) for the system check: of the chosen runner (its own program, start
+    script and set-up; the Proton its scripts pick) or of the built-in one."""
+    settings = Settings.load() if game_dir is None or runner is None else None
+    runner = runner or current_runner(settings)
     rows = []
     cpu = "?"
     try:
@@ -1121,6 +1202,8 @@ def system_info(game_dir: Path | None = None) -> list[tuple[str, str, bool]]:
         rows.append(("Graphics card", gpu + (f", {memory:.0f} GB" if memory else "")
                      + (" (8 GB is the least: the picture is black for the most part with less)" if 0 < memory < 7 else ""),
                      gpu != "?" and not 0 < memory < 7))
+    if not runner.builtin:
+        return rows + runner_info(runner, game_dir or settings.game_path())
     proton = proton_dir()
     rows.append(("Proton", str(proton) if proton else "missing (Proton Experimental from Steam, or PROTON=)", proton is not None))
     if proton:
@@ -1133,7 +1216,7 @@ def system_info(game_dir: Path | None = None) -> list[tuple[str, str, bool]]:
                      f"{ge.name}, used when FSR 4 and FSR frame generation are on (no ghost behind moving things)" if ge
                      else "install GE-Proton 11-16 or newer (for example with ProtonUp-Qt) for it; until then FSR 3.1's "
                           "frame generation is used, which leaves a ghost behind fast-moving things", ge is not None))
-    folder = game_dir or Settings.load().game_path()
+    folder = game_dir or settings.game_path()
     game = game_exe(folder)
     fault = folder_fault(folder)
     rows.append(("Game files", fault or (str(folder) if game else f"no executable in {folder}"), game is not None and not fault))
@@ -1145,6 +1228,24 @@ def system_info(game_dir: Path | None = None) -> list[tuple[str, str, bool]]:
     fsr = fsr_there()
     rows.append(("AMD FidelityFX", "found" if fsr else "missing: the game's own upscaler is used", fsr))
     rows.append(("Launch script", "found" if (BASE / "run.sh").exists() else "missing", (BASE / "run.sh").exists()))
+    return rows
+
+
+def runner_info(r: runners.Runner, folder: Path) -> list[tuple[str, str, bool]]:
+    """The system check's rows for another larp build than the built-in one."""
+    rows = [("Runner", f"{r.name}: {r.folder}", True)]
+    problem = r.problem()
+    rows.append(("The program", problem or f"found ({r.exe()})", not problem))
+    umu = shutil.which("umu-run", path=runners.clean_env(dict(os.environ))["PATH"])
+    rows.append(("umu-run", umu or "missing: its run.sh starts Proton with it (umu-launcher's zipapp in ~/.local/bin)", umu is not None))
+    ready = runner_ready(r)
+    rows.append(("Its setup", "done (its Proton folder is made)" if ready else
+                 "not done yet: SYSTEM, Runner, Set up (once: its Proton folder and Microsoft's d3dcompiler_47)", ready))
+    game = game_exe(folder)
+    fault = folder_fault(folder)
+    rows.append(("Game files", fault or (str(folder) if game else f"no executable in {folder}"), game is not None and not fault))
+    bar, ok = resizable_bar()
+    rows.append(("Resizable BAR", bar, ok))
     return rows
 
 
@@ -1170,6 +1271,9 @@ QLabel#rowtitle { font-size: 10.5pt; color: #f1f2f4; font-weight: 500; }
 QLabel#rowdesc { font-size: 9pt; color: rgba(255,255,255,0.55); }
 QFrame#rows { background: rgba(14,15,20,0.80); border: 1px solid rgba(255,255,255,0.08); border-radius: 4px; }
 QFrame#divider { background: rgba(255,255,255,0.07); max-height: 1px; min-height: 1px; border: none; }
+QLineEdit { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px;
+    padding: 5px 10px; min-height: 22px; min-width: 300px; }
+QLineEdit:focus { border-color: """ + ACCENT + """; }
 QComboBox, QSpinBox { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px;
     padding: 5px 10px; min-height: 22px; min-width: 180px; }
 QComboBox:hover, QSpinBox:hover { border-color: rgba(255,255,255,0.32); }
@@ -1215,7 +1319,7 @@ def run_window() -> int:
     from PySide6.QtCore import QProcess, QProcessEnvironment, QRectF, QSize, Qt, QTimer
     from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
     from PySide6.QtWidgets import (
-        QAbstractButton, QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel,
+        QAbstractButton, QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
         QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSlider,
         QStackedWidget, QVBoxLayout, QWidget,
     )
@@ -1414,6 +1518,12 @@ def run_window() -> int:
             self.count += 1
             return row
 
+        def clear(self) -> None:
+            while (item := self.box.takeAt(0)) is not None:
+                if item.widget() is not None:
+                    item.widget().deleteLater()
+            self.count = 0
+
     def page(title: str, subtitle: str) -> tuple[QScrollArea, QVBoxLayout]:
         inner = QWidget()
         inner.setObjectName("page")
@@ -1441,6 +1551,7 @@ def run_window() -> int:
         def __init__(self) -> None:
             super().__init__()
             self.s = Settings.load()
+            use_runner_log(current_runner(self.s))
             self.loading = True
             self.started_at = 0.0
             self.game: subprocess.Popen | None = None
@@ -1559,7 +1670,7 @@ def run_window() -> int:
             v.addSpacing(6)
             self.chips = QHBoxLayout()
             self.chips.setSpacing(8)
-            self.chip_labels = [label("", "chip") for _ in range(5)]
+            self.chip_labels = [label("", "chip") for _ in range(6)]
             for c in self.chip_labels:
                 self.chips.addWidget(c)
             self.chips.addStretch(1)
@@ -1657,6 +1768,35 @@ def run_window() -> int:
 
         def build_system(self) -> None:
             area, v = page("System", f"What {APP} found on this PC.")
+            rows = group(v, "Runner")
+            self.runner_box = QComboBox()
+            self.runner_box.setMinimumWidth(300)
+            self.runner_box.activated.connect(self.runner_chosen)
+            rows.add("The larp PLAY starts", f"{APP}'s own build, or another larp folder with its own Linux scripts "
+                     "(a LarpCity release, a built larp-amd-linux checkout…). Each keeps its own Proton folder and "
+                     "caches; all of them play the same saves.", self.runner_box)
+            cell = QWidget()
+            ch = QHBoxLayout(cell)
+            ch.setContentsMargins(0, 0, 0, 0)
+            for text, slot in (("Add folder…", self.add_runner_folder), ("Look again", self.look_for_runners)):
+                b = QPushButton(text)
+                b.setObjectName("ghost")
+                b.clicked.connect(slot)
+                ch.addWidget(b)
+            self.runner_setup_button = QPushButton("Set up")
+            self.runner_setup_button.setObjectName("ghost")
+            self.runner_setup_button.clicked.connect(self.setup_runner)
+            ch.addWidget(self.runner_setup_button)
+            self.runner_desc = label("", "rowdesc", True)
+            self.runner_desc_row = rows.add("Runners", "", cell)
+            self.runner_desc_row.layout().itemAt(0).layout().addWidget(self.runner_desc)
+            self.runner_extra = QLineEdit()
+            self.runner_extra.setPlaceholderText("LARP_DS_TRIGGERS=1 LARP_DS_LIGHTBAR=off")
+            self.runner_extra.editingFinished.connect(self.runner_extra_changed)
+            self.runner_extra_row = rows.add("Its own switches", "larp's LARP_* switches for this runner, after the "
+                                             "launcher's (they win). Passed from here: window mode, frame cap, FSR on or "
+                                             "off, frame generation, controls, button icons, mouse and the stats box; "
+                                             "its own F10 menu has the rest.", self.runner_extra)
             rows = group(v, "The game")
             self.game_label = label(str(self.s.game_path()), "rowdesc")
             cell = QWidget()
@@ -1711,8 +1851,15 @@ def run_window() -> int:
             rows.add("Start at", "Where it begins, and begins again when it ends.", cell)
             cell, self.music_volume, self.music_volume_label = bar(0, 100)
             rows.add("Volume", "How loud. MUTE MUSIC in the top bar silences it at once.", cell)
-            rows = group(v, "This PC")
-            for what, found, ok in system_info():
+            self.pc_rows = group(v, "This PC")
+            self.fill_pc_rows()
+            self.fill_runners()
+            v.addStretch(1)
+            self.stack.addWidget(area)
+
+        def fill_pc_rows(self) -> None:
+            self.pc_rows.clear()
+            for what, found, ok in system_info(self.s.game_path(), current_runner(self.s)):
                 value = label(found, "rowdesc")
                 value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 cell = QWidget()
@@ -1720,9 +1867,91 @@ def run_window() -> int:
                 ch.setContentsMargins(0, 0, 0, 0)
                 ch.addWidget(value)
                 ch.addWidget(label("●", "ok" if ok else "bad"))
-                rows.add(what, "", cell)
-            v.addStretch(1)
-            self.stack.addWidget(area)
+                self.pc_rows.add(what, "", cell)
+
+        # Runners.
+        def fill_runners(self, look: bool = True) -> None:
+            self.runner_box.blockSignals(True)
+            self.runner_box.clear()
+            for r in known_runners(self.s, look):
+                kind = {"builtin": "", "release": "  ·  release", "checkout": "  ·  source"}[r.kind]
+                problem = r.problem()
+                self.runner_box.addItem(r.name + kind + (f"  ·  {problem.split(':')[0]}" if problem else ""), r.key)
+            self.runner_box.setCurrentIndex(max(0, self.runner_box.findData(self.s.runner)))
+            self.runner_box.blockSignals(False)
+            self.show_runner()
+
+        def show_runner(self) -> None:
+            r = current_runner(self.s)
+            if r.builtin:
+                text = (f"Built in: this {APP}'s larp, started by its linux/run.sh with Proton Experimental. "
+                        f"Its folder: {private(str(STORE))}.")
+            else:
+                problem = r.problem()
+                state = (f"Cannot start: {problem}." if problem else "Set up." if runner_ready(r)
+                         else "Not set up yet: Set up makes its Proton folder (once, some minutes).")
+                text = (f"{r.name}, {private(str(r.folder))}: started by its own linux/run.sh (umu-run, the Proton "
+                        f"it picks). Its folder: {private(str(runner_home(r)))}. {state}")
+            self.runner_desc.setText(text)
+            self.runner_setup_button.setVisible(not r.builtin)
+            self.runner_setup_button.setEnabled(not r.builtin and not r.problem() and self.tool is None)
+            self.runner_setup_button.setText("Set up again" if runner_ready(r) and not r.builtin else "Set up")
+            self.runner_extra_row.setVisible(not r.builtin)
+            self.runner_extra.setText(self.s.runner_env.get(r.key, ""))
+
+        def runner_chosen(self, index: int) -> None:
+            key = self.runner_box.itemData(index)
+            if not key or key == self.s.runner:
+                return
+            if getattr(self, "game_running", False):
+                QMessageBox.information(self, APP, "Close the game first.")
+                self.fill_runners(look=False)
+                return
+            self.s.runner = key
+            self.s.save()
+            use_runner_log(current_runner(self.s))
+            log(f"runner: {current_runner(self.s).name}")
+            self.last_session_text = None
+            self.runner_changed()
+
+        def runner_changed(self) -> None:
+            self.show_runner()
+            self.fill_pc_rows()
+            self.refresh()
+            self.tick()
+
+        def add_runner_folder(self) -> None:
+            from PySide6.QtWidgets import QFileDialog
+            chosen = QFileDialog.getExistingDirectory(self, "A larp folder (with linux/run.sh)", str(Path.home()))
+            if not chosen:
+                return
+            r = runners.detect(Path(chosen))
+            if r is None:
+                QMessageBox.warning(self, APP, "That is not a larp folder with its own Linux scripts: it needs "
+                                    "linux/run.sh and linux/common.sh (a LarpCity release, or a larp checkout).")
+                return
+            if r.key not in self.s.runner_folders:
+                self.s.runner_folders.append(r.key)
+            self.s.runner = r.key
+            self.s.save()
+            use_runner_log(r)
+            self.fill_runners(look=False)
+            self.runner_changed()
+
+        def look_for_runners(self) -> None:
+            found_runners(again=True)
+            self.fill_runners()
+
+        def runner_extra_changed(self) -> None:
+            r = current_runner(self.s)
+            text = self.runner_extra.text().strip()
+            if r.builtin or self.s.runner_env.get(r.key, "") == text:
+                return
+            if text:
+                self.s.runner_env[r.key] = text
+            else:
+                self.s.runner_env.pop(r.key, None)
+            self.s.save()
 
         def build_tools(self) -> None:
             area, v = page("Tools", "Preparation and files.")
@@ -1902,7 +2131,7 @@ def run_window() -> int:
             up = f"FSR {s.fsr_quality}" if s.upscaler == "fsr" else "GAME UPSCALER"
             chips = [s.resolution, up.upper(),
                      "FRAME GENERATION" if s.upscaler == "fsr" and s.frame_generation else "NO FRAME GENERATION",
-                     "SERIES X", s.frame_cap.upper()]
+                     "SERIES X", s.frame_cap.upper(), current_runner(s).name.upper()]
             for c, text in zip(self.chip_labels, chips):
                 c.setText(text)
             custom = s.preset == "Custom" and s.base_preset in PRESETS
@@ -1913,7 +2142,7 @@ def run_window() -> int:
             name, why = self.suggested
             self.suggest_line.setText(f"Suggested for this PC: {name} ({why})." + ("" if s.preset == name else
                                       f"  You have {s.preset}."))
-            bad = [what for what, _, ok in system_info() if not ok]
+            bad = [what for what, _, ok in system_info(s.game_path(), current_runner(s)) if not ok]
             self.checks_line.setText(f"Everything {APP} needs is in place." if not bad
                                      else "Missing: " + ", ".join(bad) + "  (see System)")
             for w in self.toggles():
@@ -1944,9 +2173,15 @@ def run_window() -> int:
             if game_pids():
                 QMessageBox.information(self, APP, "The game is running already.")
                 return
-            missing = [f"{what}: {found}" for what, found, ok in system_info() if not ok and what in
+            runner = current_runner(self.s)
+            if not runner.builtin and not runner_ready(runner) and not runner.problem():
+                if QMessageBox.question(self, APP, f"{runner.name} is not set up yet: its Proton folder and Microsoft's "
+                                        "d3dcompiler_47 are made once (some minutes, in TOOLS). Set it up now?") == QMessageBox.Yes:
+                    self.setup_runner()
+                return
+            missing = [f"{what}: {found}" for what, found, ok in system_info(runner=runner) if not ok and what in
                        ("Proton", "Game files", "The program", "Launch script", "Resizable BAR",
-                        "Microsoft's shader compiler")]
+                        "Microsoft's shader compiler", "umu-run", "Its setup")]
             if any(m.startswith("Game files") for m in missing) and self.find_game(ask_first=True):
                 missing = [m for m in missing if not m.startswith("Game files")]
             if missing:
@@ -1955,6 +2190,10 @@ def run_window() -> int:
                 return
             self.read_settings()
             self.s.save()
+            use_runner_log(runner)
+            if not runner.builtin:
+                self.play_runner(runner)
+                return
             # (larp makes its own pipelines at the menu, the first time: no preparation here.)
             env = dict(os.environ)
             # The shared settings into the game's files first: what it starts with (a resolution this
@@ -1985,6 +2224,52 @@ def run_window() -> int:
             self.started_at = time.time()
             self.stopping = False
             self.tick()
+
+        def play_runner(self, r: runners.Runner) -> None:
+            """Another larp build: its own run.sh, in its own folder, with the shared saves."""
+            home = runner_home(r)
+            try:
+                note = runners.link_saves(home / "data" / TITLE / "storage", SHARED_SAVES)
+            except OSError as e:
+                QMessageBox.warning(self, APP, f"The saves could not be linked into {r.name}'s folder: {e}")
+                return
+            if note:
+                log(note)
+            env = runner_env(self.s, r, dict(os.environ))
+            own = {k: v for k, v in env.items() if k.startswith("LARP_")}
+            log(f"Play: {r.name} ({r.folder}), preset {self.s.preset}\n"
+                + "\n".join(f"  {k}={v}" for k, v in sorted(own.items())))
+            # Its run.sh streams its play.log to its output too: that copy goes beside it, not into ours.
+            try:
+                said = open(home / "run-output.log", "wb")
+            except OSError:
+                said = subprocess.DEVNULL
+            try:
+                self.game = subprocess.Popen(["bash", str(r.script()), str(self.s.game_path())], cwd=r.folder, env=env,
+                                             stdout=said, stderr=subprocess.STDOUT, start_new_session=True)
+            except OSError as e:
+                log(f"{r.name}'s start script did not start: {e}")
+                QMessageBox.warning(self, APP, f"{r.name}'s start script did not start: {e}")
+                return
+            finally:
+                if said is not subprocess.DEVNULL:
+                    said.close()
+            self.started_at = time.time()
+            self.stopping = False
+            self.tick()
+
+        def setup_runner(self) -> None:
+            """A runner's one-time setup (runners.setup_command), in TOOLS."""
+            r = current_runner(self.s)
+            if r.builtin or self.tool is not None or r.problem():
+                return
+            runner_home(r).mkdir(parents=True, exist_ok=True)
+            env = runner_env(self.s, r, dict(os.environ))
+            self.console_out.clear()
+            self.console_out.appendPlainText(f"Setting up {r.name} (its Proton folder: {runner_home(r)})\n")
+            self.go(4)
+            self.nav.button(4).setChecked(True)
+            self.run_steps([runners.setup_command(r)], env)
 
         def ended(self, code: int) -> None:
             """The game's script ended: said in the log, and to the user when nobody asked for it."""
@@ -2027,6 +2312,12 @@ def run_window() -> int:
             for pid in game_pids():
                 try:
                     os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+            # Another runner's larp.exe may not look like ours to game_pids: its start script's group.
+            if self.game is not None and self.game.poll() is None and not current_runner(self.s).builtin:
+                try:
+                    os.killpg(self.game.pid, signal.SIGTERM)
                 except OSError:
                     pass
             self.tick()
@@ -2073,6 +2364,10 @@ def run_window() -> int:
         def tools_idle(self) -> None:
             """The Tools buttons back, once no step runs."""
             self.tool = None
+            if hasattr(self, "pc_rows"):
+                # (A runner's setup may have ended: what it made shows.)
+                self.show_runner()
+                self.fill_pc_rows()
             self.dlls_button.setEnabled(not APPIMAGE)
             self.dlls_button.setText("Included" if APPIMAGE else "Get the DLLs")
             self.update_button.setText("Download" if APPIMAGE else "Update")
@@ -2409,6 +2704,14 @@ def selftest() -> int:
     # (The AppImage has the DLLs and the program inside: no setup scripts.)
     for script in ("run.sh", "proton-run.sh", "hw-log.py") + (() if APPIMAGE else ("setup-build.sh", "setup-dlls.sh")):
         assert (BASE / script).exists(), f"{script} in linux/"
+    runners.selftest()
+    # The settings keep the runner, the folders added by hand and the player's switches.
+    r = Settings(runner="/x/Larp", runner_folders=["/x/Larp"], runner_env={"/x/Larp": "LARP_DS_TRIGGERS=1"})
+    back = Settings(**json.loads(json.dumps(asdict(r))))
+    assert (back.runner, back.runner_folders, back.runner_env) == (r.runner, r.runner_folders, r.runner_env)
+    assert current_runner(Settings()).builtin and runner_home(builtin_runner()) == STORE
+    gone = current_runner(Settings(runner="/nowhere/Larp"))
+    assert not gone.builtin and gone.problem() == "its folder is gone"
     s = apply_preset(Settings(), "Smooth")
     env = launch_env(s)
     # The shared settings are the game's files', not pinned by the environment (but no FSR here).

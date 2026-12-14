@@ -3,9 +3,22 @@
 </p>
 
 > **AustralisVI** is a personal fork of [SlaktarnVI](https://github.com/Slaktarn700/SlaktarnVI) by Slaktarn.
-> It adds its own features on top (planned: other larp builds as runners, a controller-friendly launcher,
-> SteamOS integration and cloud saves). Everything below is SlaktarnVI's documentation, with the
+> It adds its own features on top. Done: **runners** (below). Planned: a controller-friendly launcher,
+> SteamOS integration and cloud saves. Everything after this box is SlaktarnVI's documentation, with the
 > download and install links pointing at this fork. Report problems with AustralisVI here, not upstream.
+>
+> **Runners:** SYSTEM, Runner chooses which larp PLAY starts: AustralisVI's own build, or another larp
+> folder with larpcity/larp's Linux scripts (`linux/run.sh` and `linux/common.sh`), such as a LarpCity
+> release or a built [larp-amd-linux](https://github.com/StarMrGamer/larp-amd-linux) checkout. The
+> launcher finds them in `~`, `~/Games`, `~/Downloads`, `~/Applications`, `~/Projects` and VILauncher's
+> projects, or you add a folder. Such a runner is started with its own `run.sh` (it needs `umu-run`,
+> for example umu-launcher's zipapp in `~/.local/bin`) and keeps its Proton folder, caches and
+> `play.log` in `~/.local/share/australisvi/runners/<name>`; **Set up** runs its `setup.sh` once, with
+> winetricks given that Proton's Wine. All runners play the same saves: their
+> `data/7952987A/storage` is a link to the built-in one's (saves a runner had made by itself are kept
+> beside it, renamed). The launcher passes window mode, frame cap, FSR on or off, frame generation,
+> controls, button icons, mouse and the stats box as `LARP_*` switches, plus any you type for that
+> runner (for example `LARP_DS_TRIGGERS=1`).
 
 <p align="center">
   <img src="docs/assets/banner-2.svg" alt="SlaktarnVI: Valhalla, by Slaktarn. An Xbox Series compatibility layer for Linux and AMD Radeon." width="100%">

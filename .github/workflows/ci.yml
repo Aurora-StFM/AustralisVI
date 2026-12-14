@@ -39,6 +39,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --quiet PySide6
           QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/venv/bin/python3" -I -B linux/launcher/valhalla.py --selftest
           cd linux/launcher && QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/venv/bin/python3" -I -B test_valhalla.py
+          QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/venv/bin/python3" -I -B test_runners.py
 
   build:
     name: Build and tests
