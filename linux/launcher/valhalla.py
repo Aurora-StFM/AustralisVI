@@ -1276,7 +1276,7 @@ def system_info(game_dir: Path | None = None, runner: runners.Runner | None = No
     game = game_exe(folder)
     fault = folder_fault(folder)
     rows.append(("Game files", fault or (str(folder) if game else f"no executable in {folder}"), game is not None and not fault))
-    bar, ok = resizable_bar()
+    bar, ok = bar_check()
     rows.append(("Resizable BAR", bar, ok))
     rows.append(("The program", "found" if EXE.exists() else "missing (linux/setup-build.sh)", EXE.exists()))
     compiler, ok = shader_compiler()
@@ -1300,23 +1300,37 @@ def runner_info(r: runners.Runner, folder: Path) -> list[tuple[str, str, bool]]:
     game = game_exe(folder)
     fault = folder_fault(folder)
     rows.append(("Game files", fault or (str(folder) if game else f"no executable in {folder}"), game is not None and not fault))
-    # (The check is AMD's: another runner may run on NVIDIA, also on a laptop's NVIDIA card beside an
-    # AMD one built in. There it is not held against PLAY.)
-    bar, ok = resizable_bar()
-    nvidia = nvidia_card()
-    rows.append(("Resizable BAR", bar if ok or not nvidia else "not checked (an NVIDIA card: the runner picks its card)", ok or nvidia))
+    bar, ok = bar_check()
+    rows.append(("Resizable BAR", bar, ok))
     return rows
+
+
+def card_vendors(cards: str = "/sys/class/drm") -> set[int]:
+    """The PCI vendors of the graphics cards here (0x1002 AMD, 0x10DE NVIDIA, 0x8086 Intel)."""
+    out = set()
+    for f in Path(cards).glob("card[0-9]*/device/vendor"):
+        try:
+            out.add(int(f.read_text(), 16))
+        except (OSError, ValueError):
+            pass
+    return out
 
 
 def nvidia_card(cards: str = "/sys/class/drm") -> bool:
     """Whether an NVIDIA card is in this PC."""
-    for f in Path(cards).glob("card[0-9]*/device/vendor"):
-        try:
-            if int(f.read_text(), 16) == 0x10DE:
-                return True
-        except (OSError, ValueError):
-            pass
-    return False
+    return 0x10DE in card_vendors(cards)
+
+
+def bar_check(cards: str = "/sys/class/drm") -> tuple[str, bool]:
+    """The Resizable BAR check (resizable_bar, which looks at AMD cards), run when no NVIDIA or Intel card
+    is here. With one, an AMD card is checked only if it is a card of its own (4 GB of memory and more,
+    which needs it: an Intel processor's graphics beside an RX card); a Radeon built into the processor
+    beside an NVIDIA card is not, and an NVIDIA or Intel card alone is not AMD's to check."""
+    vendors = card_vendors(cards)
+    others = [name for vendor, name in ((0x10DE, "NVIDIA"), (0x8086, "Intel")) if vendor in vendors]
+    if others and amd_card_memory_gb(cards) < 4:
+        return f"not checked (an {' and an '.join(others)} card here: the check is for AMD cards)", True
+    return resizable_bar(cards)
 
 
 # ---------------------------------------------------------------- the window
@@ -1935,9 +1949,23 @@ def run_window() -> int:
             self.cloud_box.setMinimumWidth(240)
             self.cloud_box.activated.connect(self.cloud_remote_chosen)
             rows.add("Keep the saves in", "An rclone remote (Google Drive, OneDrive, Dropbox, Nextcloud…), set up with "
-                     "rclone or a program for it such as Rclone Manager. The saves go into its folder "
-                     "AustralisVI/saves: downloaded before PLAY when another PC played since, uploaded when the "
-                     "game ends. The game's own settings stay this PC's.", self.cloud_box)
+                     "rclone or a program for it such as Rclone Manager: downloaded before PLAY when another PC played "
+                     "since, uploaded when the game ends. The game's own settings stay this PC's.", self.cloud_box)
+            cell = QWidget()
+            ch = QHBoxLayout(cell)
+            ch.setContentsMargins(0, 0, 0, 0)
+            self.cloud_folder_edit = QLineEdit()
+            self.cloud_folder_edit.setMinimumWidth(220)
+            self.cloud_folder_edit.setPlaceholderText("(the remote's top)")
+            self.cloud_folder_edit.editingFinished.connect(lambda: self.cloud_folder_changed(self.cloud_folder_edit.text()))
+            ch.addWidget(self.cloud_folder_edit)
+            self.cloud_browse_button = QPushButton("Browse…")
+            self.cloud_browse_button.setObjectName("ghost")
+            self.cloud_browse_button.clicked.connect(lambda: self.cloud_browse(self.s.cloud_folder))
+            ch.addWidget(self.cloud_browse_button)
+            self.cloud_folder_desc = label("", "rowdesc", True)
+            row = rows.add("Folder", "", cell)
+            row.layout().itemAt(0).layout().addWidget(self.cloud_folder_desc)
             cell = QWidget()
             ch = QHBoxLayout(cell)
             ch.setContentsMargins(0, 0, 0, 0)
@@ -2741,6 +2769,13 @@ def run_window() -> int:
             on = cloud_saves(self.s) is not None
             text = cloud_status(self.s)
             self.cloud_desc.setText(text)
+            folder = "/".join(cloudsave.folder_parts(self.s.cloud_folder))
+            if self.cloud_folder_edit.text() != folder and not self.cloud_folder_edit.hasFocus():
+                self.cloud_folder_edit.setText(folder)
+            self.cloud_folder_desc.setText("In the remote: " + "/".join(([folder] if folder else []) + ["saves", TITLE])
+                                           + ". Another folder starts afresh there (the one before is left as it is).")
+            for w in (self.cloud_folder_edit, self.cloud_browse_button):
+                w.setEnabled(bool(self.s.cloud_remote) and not self.cloud_busy and not self.game_running)
             for b in (self.cloud_sync_button, self.cloud_restore_button):
                 b.setEnabled(on and not self.cloud_busy and not self.game_running)
             if not self.cloud_busy:
@@ -2752,6 +2787,51 @@ def run_window() -> int:
             self.s.save()
             log(f"cloud saves: {self.s.cloud_remote or 'off'}")
             self.show_cloud()
+
+        def cloud_folder_changed(self, text: str) -> None:
+            folder = "/".join(cloudsave.folder_parts(text))
+            if folder == "/".join(cloudsave.folder_parts(self.s.cloud_folder)):
+                return
+            self.s.cloud_folder = folder
+            self.s.save()
+            log(f"cloud saves: folder {folder or '(the top)'}")
+            self.show_cloud()
+
+        def cloud_browse(self, at: str) -> None:
+            """The remote's folders, a level at a time (with a pad too): one is used, opened, or gone up from,
+            or a new one named."""
+            remote = self.s.cloud_remote
+            exe = cloudsave.find_rclone()
+            if not remote or not exe or self.cloud_busy:
+                return
+            at = "/".join(cloudsave.folder_parts(at))
+            rc = cloudsave.Rclone(exe)
+
+            def listed(dirs: list[str] | None, error: Exception | None) -> None:
+                if error:
+                    QMessageBox.warning(self, APP, f"The folders of {remote} could not be listed:\n\n{error}")
+                    return
+                from PySide6.QtWidgets import QInputDialog
+                use = f"✓  Use this folder: {remote}:{at or '(the top)'}"
+                up = "↑  Up a level"
+                new = "+  A new folder in here…"
+                choices = [use] + ([up] if at else []) + [new] + [f"▸  {d}" for d in dirs or []]
+                chosen, ok = QInputDialog.getItem(self, APP, f"{remote}:{at or ''}  ·  a folder for the saves", choices, 0, False)
+                if not ok:
+                    return
+                if chosen == use:
+                    self.cloud_folder_changed(at)
+                elif chosen == up:
+                    self.cloud_browse("/".join(cloudsave.folder_parts(at)[:-1]))
+                elif chosen == new:
+                    name, ok = QInputDialog.getText(self, APP, "The new folder's name (it is made with the first upload):")
+                    name = "/".join(cloudsave.folder_parts(name))
+                    if ok and name:
+                        self.cloud_folder_changed("/".join(([at] if at else []) + [name]))
+                else:
+                    self.cloud_browse("/".join(([at] if at else []) + [chosen[3:]]))
+
+            self.cloud_job(f"listing the folders of {remote}:{at}", lambda: rc.dirs(f"{remote}:{at}"), listed)
 
         def cloud_job(self, what: str, fn, done) -> None:
             """`fn` run beside the window; `done(result, error)` called in it afterwards."""
@@ -2964,6 +3044,27 @@ def selftest() -> int:
     assert (back.runner, back.runner_folders, back.runner_env) == (r.runner, r.runner_folders, r.runner_env)
     assert current_runner(Settings()).builtin and runner_home(builtin_runner()) == STORE
     import tempfile
+    # Resizable BAR: checked without NVIDIA or Intel cards; with them, only a dedicated AMD card.
+    with tempfile.TemporaryDirectory() as t:
+        def card(name: str, vendor: str, own_gb: float = 0, seen_mb: int = 256) -> None:
+            d = Path(t) / name / "device"
+            d.mkdir(parents=True)
+            (d / "vendor").write_text(vendor + "\n")
+            if vendor == "0x1002":
+                (d / "mem_info_vram_total").write_text(str(int(own_gb * 1024**3)))
+                (d / "mem_info_vis_vram_total").write_text(str(seen_mb << 20))
+        card("card0", "0x1002", 16)  # an RX card alone, BAR off: checked, and off
+        assert bar_check(t) == resizable_bar(t) and not bar_check(t)[1]
+        card("card1", "0x8086")  # beside Intel graphics: still checked (it is a card of its own)
+        assert not bar_check(t)[1]
+    with tempfile.TemporaryDirectory() as t:
+        card("card0", "0x1002", 0.5)  # a Radeon 890M beside an RTX 4070: not checked
+        card("card1", "0x10de")
+        text, ok = bar_check(t)
+        assert ok and "not checked" in text and "NVIDIA" in text, text
+    with tempfile.TemporaryDirectory() as t:
+        card("card0", "0x8086")  # Intel alone
+        assert bar_check(t)[1] and "Intel" in bar_check(t)[0]
     with tempfile.TemporaryDirectory() as t:
         for name, vendor in (("card0", "0x1002"), ("card1", "0x10de")):
             (Path(t) / name / "device").mkdir(parents=True)

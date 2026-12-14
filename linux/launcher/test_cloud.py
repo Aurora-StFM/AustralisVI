@@ -115,6 +115,34 @@ def go(app):
         settle(lambda: "the same" in said[-1])
     assert "the same" in said[-1], said[-1]
 
+    # Another folder, browsed to: a new one made inside an existing one; PLAY then uploads there, afresh.
+    picks = iter(["+  A new folder in here…"])
+    def pick(_parent, _title, label, items, *a, **k):
+        want = next(picks)
+        assert want in items, (want, items)
+        return want, True
+    with patch.object(QInputDialog, "getItem", pick), patch.object(QInputDialog, "getText", lambda *a, **k: ("Games/Saves", True)):
+        w.cloud_browse("")
+        settle(lambda: w.s.cloud_folder == "Games/Saves")
+    assert w.s.cloud_folder == "Games/Saves" and "Games/Saves/saves/7952987A" in w.cloud_folder_desc.text()
+    assert "not synced from this PC yet" in w.cloud_desc.text()
+    launched.clear()
+    w.play()
+    settle(lambda: launched)
+    assert (cloud / "Games/Saves/saves/7952987A/current/slot0.sav").exists()
+    w.cloud_upload_after_game()
+    settle(idle)
+    # Browsing into the first folder and up again, then using it; and the folder typed.
+    picks = iter(["↑  Up a level", "↑  Up a level", "▸  AustralisVI", "↑  Up a level", "▸  AustralisVI",
+                  "✓  Use this folder: gdrive:AustralisVI"])
+    with patch.object(QInputDialog, "getItem", pick):
+        w.cloud_browse("Games/Saves")
+        settle(lambda: w.s.cloud_folder == "AustralisVI")
+    assert w.s.cloud_folder == "AustralisVI", w.s.cloud_folder
+    w.cloud_folder_edit.setText("/Games//Saves/")
+    w.cloud_folder_changed(w.cloud_folder_edit.text())
+    assert w.s.cloud_folder == "Games/Saves" and "synced" in w.cloud_desc.text()
+
     # A cloud that cannot be reached: asked, and PLAY goes on when told so.
     w.s.cloud_remote = "nowhere"
     launched.clear()

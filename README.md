@@ -47,7 +47,7 @@ SlaktarnVI's own larp build and its launcher (presets, setup, logs, the in-game 
 | | AustralisVI's own build | Another runner |
 |---|---|---|
 | **System** | Linux: Arch or CachyOS, Fedora, Debian or Ubuntu; SteamOS (see [Steam and SteamOS](#steam-and-steamos)) | the same |
-| **Graphics** | AMD Radeon, resizable BAR on ("Above 4G Decoding" and "Re-Size BAR" in the BIOS) | what that runner supports: LarpCity runs on AMD and NVIDIA |
+| **Graphics** | AMD Radeon, resizable BAR on ("Above 4G Decoding" and "Re-Size BAR" in the BIOS; the launcher checks it on PCs without an NVIDIA or Intel card, and on those for a dedicated AMD card) | what that runner supports: LarpCity runs on AMD and NVIDIA |
 | **Memory** | about 12 GB of RAM free when the game starts | the same, at least |
 | **Proton** | Proton Experimental from Steam; for FSR 4 frame generation on RX 9000 cards also GE-Proton 11-16 or newer | the one its scripts pick: LarpCity wants GE-Proton 11-16 or newer, or Proton Experimental |
 | **Tools** | built by the installer | `umu-run`, `winetricks` and `cabextract` (see [Runners](#runners)) |
@@ -165,7 +165,8 @@ distrobox enter devbox -- distrobox-export --bin /usr/bin/cabextract --export-pa
 
 **SYSTEM, Cloud saves** keeps your saves in an [rclone](https://rclone.org) remote, so every PC you play on has
 the same progress. Set the remote up once per PC with rclone (`rclone config`) or a program for it such as Rclone
-Manager, then choose it there. A remote set up on one PC can be copied to another with rclone's config file
+Manager, then choose it there, and the folder in it (typed, or **Browse…**, which also makes a new one); the
+saves go into `saves/7952987A/` in that folder. A remote set up on one PC can be copied to another with rclone's config file
 (`rclone config file` says where it is; it holds the remote's login).
 
 | When | What happens |
@@ -179,8 +180,8 @@ Manager, then choose it there. A remote set up on one PC can be copied to anothe
 **Restore…** brings back one of the cloud's last 10 saves (the current one goes into the history, so that can be
 undone too); this PC's saves replaced by a download are also kept, in `~/.local/share/larp-linux/cloud-backups`.
 Nothing is synced while the game runs. What goes up is the title's save folder (shared by all runners) without
-its `settings/` folder: the game's picture and options stay each PC's own. In the remote it is the folder
-`AustralisVI/saves/7952987A/`.
+its `settings/` folder: the game's picture and options stay each PC's own. Choosing another folder starts
+afresh there; the one before is left as it is.
 
 rclone itself is not part of AustralisVI: install your distribution's `rclone` package, or on SteamOS put the
 `rclone` program from [rclone's downloads](https://rclone.org/downloads/) (Linux, amd64) in `~/.local/bin`.

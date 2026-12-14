@@ -46,6 +46,12 @@ class CloudError(Exception):
     """rclone failed: no network, the remote's login expired, or another error (its words in it)."""
 
 
+def folder_parts(folder: str) -> list[str]:
+    """A folder in the remote ("Games/Saves/", "/AustralisVI") as its parts, no empty ones; "" is the
+    remote's top."""
+    return [p for p in folder.replace("\\", "/").split("/") if p and p != "."]
+
+
 def device_name() -> str:
     return socket.gethostname() or "this PC"
 
@@ -156,9 +162,12 @@ class CloudSaves:
     def __init__(self, rclone: Rclone, remote: str, folder: str, title: str, storage: Path, state_dir: Path,
                  device: str | None = None) -> None:
         self.rc = rclone
-        self.root = f"{remote}:{folder.strip('/')}/saves/{title}"
+        self.root = f"{remote}:" + "/".join(folder_parts(folder) + ["saves", title])
         self.storage = storage
-        self.state_file = state_dir / f"cloud-{remote}.json"
+        # This PC's memory of the last sync, one per remote and folder (another folder is another cloud).
+        folder_key = "/".join(folder_parts(folder))
+        suffix = "" if folder_key == "AustralisVI" else "-" + hashlib.sha1(folder_key.encode()).hexdigest()[:10]
+        self.state_file = state_dir / f"cloud-{remote}{suffix}.json"
         self.backups = state_dir / "cloud-backups"
         self.device = device or device_name()
 
@@ -397,6 +406,15 @@ def selftest(exe: str | None = None) -> None:
             tower.upload()
             time.sleep(1.05)  # (entries are named by the second)
         assert len(tower.history()) == HISTORY_KEEP, len(tower.history())
+        # Another folder is another cloud: its own memory of the last sync, its own files.
+        other = CloudSaves(rc, "cloud", "/Games/Saves/", "7952987A", tower.storage, t / "SteamTower" / "state", device="SteamTower")
+        assert other.root == "cloud:Games/Saves/saves/7952987A" and other.state_file != tower.state_file
+        assert other.decide().action == "upload"
+        other.upload()
+        assert (t / "drive/Games/Saves/saves/7952987A/current/slot0.sav").exists() and tower.decide().action == "nothing"
+        top = CloudSaves(rc, "cloud", "", "7952987A", tower.storage, t / "SteamTower" / "state", device="SteamTower")
+        assert top.root == "cloud:saves/7952987A"
+        assert rc.dirs("cloud:") == ["AustralisVI", "Games"], rc.dirs("cloud:")
         # rclone failing (no such remote) is a CloudError, not a crash.
         bad = CloudSaves(rc, "nowhere", "AustralisVI", "7952987A", tower.storage, t / "x", device="x")
         try:
