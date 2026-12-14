@@ -220,7 +220,10 @@ ROOT = BASE.parent  # the clone: install.sh, crates/
 
 
 def card_name() -> str:
-    """The AMD card's name as lspci gives it, or ""."""
+    """The name of the card the game runs on (main_card): NVIDIA's from nvidia-smi, or the AMD card's
+    as lspci gives it; or ""."""
+    if main_card()[0] == "nvidia":
+        return nvidia_gpus()[0][0]
     if not shutil.which("lspci"):
         return ""
     try:
@@ -523,7 +526,7 @@ PRESETS: dict[str, dict] = {
 }
 
 
-def card_memory_gb(cards: str = "/sys/class/drm") -> float:
+def amd_card_memory_gb(cards: str = "/sys/class/drm") -> float:
     """The memory of the biggest AMD card here; 0: not known."""
     most = 0
     for f in Path(cards).glob("card[0-9]*/device/mem_info_vram_total"):
@@ -532,6 +535,58 @@ def card_memory_gb(cards: str = "/sys/class/drm") -> float:
         except (OSError, ValueError):
             pass
     return most / 1024**3
+
+
+_NVIDIA: list | None = None
+
+
+def nvidia_gpus(smi_out: str | None = None) -> list[tuple[str, float]]:
+    """The NVIDIA cards here, (name, GB of memory), the biggest first: from NVIDIA's own nvidia-smi
+    (with its driver), else their names from lspci with the memory not known (0). Asked once."""
+    global _NVIDIA
+    asked = smi_out is None  # (a test passes nvidia-smi's output: nothing is kept then)
+    if asked and _NVIDIA is not None:
+        return _NVIDIA
+    found: list[tuple[str, float]] = []
+    if asked and nvidia_card() and shutil.which("nvidia-smi"):
+        try:
+            smi_out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                                     capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            smi_out = ""
+    for line in (smi_out or "").splitlines():
+        name, _, mib = line.rpartition(",")
+        try:
+            found.append((name.strip(), int(mib.strip()) / 1024))
+        except ValueError:
+            pass
+    if not found and asked and nvidia_card() and shutil.which("lspci"):
+        try:
+            out = subprocess.run(["lspci"], capture_output=True, text=True, timeout=5).stdout
+            found = [(line.split(": ", 1)[-1], 0.0) for line in out.splitlines()
+                     if re.search(r"VGA|3D controller", line) and "NVIDIA" in line]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    found.sort(key=lambda g: -g[1])
+    if asked:
+        _NVIDIA = found
+    return found
+
+
+def main_card(amd_gb: float | None = None, nvidia: list[tuple[str, float]] | None = None) -> tuple[str, float]:
+    """The card the game runs on, as far as the launcher can tell: ("amd" or "nvidia", GB). An NVIDIA
+    card beside an AMD one with less memory of its own (a laptop's Radeon built into the processor,
+    whose own memory is a few hundred MB) is the one; AMD's otherwise."""
+    amd_gb = amd_card_memory_gb() if amd_gb is None else amd_gb
+    nvidia = nvidia_gpus() if nvidia is None else nvidia
+    if nvidia and (nvidia[0][1] > amd_gb or amd_gb < 4):
+        return "nvidia", nvidia[0][1]
+    return "amd", amd_gb
+
+
+def card_memory_gb() -> float:
+    """The memory of the card the game runs on (main_card); 0: not known."""
+    return main_card()[1]
 
 
 def shared_card_memory_gb(cards: str = "/sys/class/drm") -> float:
@@ -1145,10 +1200,12 @@ def system_info(game_dir: Path | None = None, runner: runners.Runner | None = No
             pass
     if "AMD" in gpu or "ATI" in gpu:
         gpu = card_display_name() or gpu
+    if main_card()[0] == "nvidia":
+        gpu = nvidia_gpus()[0][0]
     memory = card_memory_gb()
     # Built-in graphics with the PC's memory to share (issues 58, 59: a Ryzen AI MAX with 121 GB was
     # told 4 GB was missing): both figures, not "missing", but untested here.
-    shared = shared_card_memory_gb()
+    shared = shared_card_memory_gb() if main_card()[0] == "amd" else 0.0
     if 0 < memory < 7 and shared >= 16:
         rows.append(("Graphics card", gpu + f", {memory:.0f} GB of its own and {shared:.0f} GB shared with the PC's "
                      "memory (built-in graphics: not tested here)", gpu != "?"))
@@ -2653,6 +2710,13 @@ def selftest() -> int:
             (Path(t) / name / "device").mkdir(parents=True)
             (Path(t) / name / "device" / "vendor").write_text(vendor + "\n")
         assert nvidia_card(t) and not nvidia_card(t + "/none")
+    # The card: a laptop's NVIDIA beside the Radeon built into its processor is the NVIDIA; a big AMD
+    # card stays the one beside a small NVIDIA; nvidia-smi's lines read.
+    smi = nvidia_gpus("NVIDIA GeForce RTX 4070 Laptop GPU, 8188\n")
+    assert smi == [("NVIDIA GeForce RTX 4070 Laptop GPU", 8188 / 1024)], smi
+    assert main_card(0.5, smi) == ("nvidia", 8188 / 1024) and main_card(0.0, smi)[0] == "nvidia"
+    assert main_card(16.0, smi) == ("amd", 16.0) and main_card(12.0, []) == ("amd", 12.0)
+    assert main_card(0.5, [("NVIDIA (lspci)", 0.0)])[0] == "nvidia"
     gone = current_runner(Settings(runner="/nowhere/Larp"))
     assert not gone.builtin and gone.problem() == "its folder is gone"
     s = apply_preset(Settings(), "Smooth")
