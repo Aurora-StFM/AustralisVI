@@ -1354,12 +1354,14 @@ def run_window() -> int:
         in its own coordinates (the square from 33.86 to 466.14): the night's blue from top to bottom,
         a green aurora hanging from the top edge down to a curve that falls to the left, and a violet
         one over it down to a curve that dips in the middle, each fading towards the top along the
-        icon's tilted gradients. The curves sway slowly and follow the mouse a little. On the PLAY page
+        icon's tilted gradients. The curves sway and their waves travel along them, the bands' light
+        breathes a little, and all of it follows the mouse a little. On the PLAY page
         the title's key art, when its folder has one, rises faded from the bottom; the settings pages
         darken the sky. While the game runs it stands still."""
 
         ORIGIN, SIZE = 33.86, 432.28  # the icon's square
-        SWAY = 9.0  # icon units the curves' points move, at most
+        SWAY = 24.0  # icon units the curves' points rise and fall, at most
+        DRIFT = 38.0  # and move sideways (the waves travel along the band)
         DEPTH = 6.0  # icon units they move with the mouse, at the window's edge
 
         def __init__(self) -> None:
@@ -1419,14 +1421,22 @@ def run_window() -> int:
             from PySide6.QtGui import QPainterPath
             o, n = self.ORIGIN, self.ORIGIN + self.SIZE
             (x0, y0), (x1, y1), (x2, y2), (x3, y3) = edge
-            dy = self.offset[1] * self.DEPTH
-            sway = [self.SWAY * math.sin(t * speed + seed + phase) for speed, phase in ((0.21, 0.0), (0.17, 1.9), (0.13, 3.1), (0.19, 4.4))]
+            dx, dy = self.offset[0] * self.DEPTH, self.offset[1] * self.DEPTH
+
+            def wave(speed: float, phase: float) -> float:
+                # Two slow sines a little apart: never quite the same twice, no visible loop.
+                return 0.7 * math.sin(t * speed + seed + phase) + 0.3 * math.sin(t * speed * 2.3 + seed * 1.7 + phase)
+
+            # The ends rise and fall less than the middle, which also travels sideways.
+            sway = [self.SWAY * f * wave(speed, phase) for f, speed, phase in
+                    ((0.6, 0.31, 0.0), (1.0, 0.43, 1.9), (1.0, 0.37, 3.1), (0.6, 0.29, 4.4))]
+            drift = [self.DRIFT * wave(speed, phase) for speed, phase in ((0.23, 0.8), (0.27, 2.6))]
             path = QPainterPath()
             path.moveTo(o - 40, o - 40)
             path.lineTo(n + 40, o - 40)
             path.lineTo(n + 40, y0 + sway[0] + dy)
-            path.cubicTo(x1 + self.offset[0] * self.DEPTH, y1 + sway[1] + dy,
-                         x2 + self.offset[0] * self.DEPTH, y2 + sway[2] + dy, o - 40, y3 + sway[3] + dy)
+            path.cubicTo(x1 + drift[0] + dx, y1 + sway[1] + dy, x2 + drift[1] + dx, y2 + sway[2] + dy,
+                         o - 40, y3 + sway[3] + dy)
             path.closeSubpath()
             return path
 
@@ -1452,7 +1462,8 @@ def run_window() -> int:
             green.setColorAt(1, QColor(0, 255, 29))
             brush = QBrush(green)
             brush.setTransform(QTransform(0.993808, -0.111112, 0.212314, 1.898976, -26.233284, 13.53693))
-            p.setOpacity(0.58)
+            # (The icon's 58 %, breathing a little: 50 to 66.)
+            p.setOpacity(0.58 + 0.08 * math.sin(t * 0.53))
             p.fillPath(self.band([(466.14, 185.983), (301.654, 198.411), (228.842, 319.872), (33.86, 326.042)], t, 0.0), brush)
             p.setOpacity(1.0)
             # The violet over it: rgba(255,0,0,0) to rgba(200,0,255,0.776) along its own.
@@ -1461,7 +1472,9 @@ def run_window() -> int:
             violet.setColorAt(1, QColor(200, 0, 255, int(0.776 * 255)))
             brush = QBrush(violet)
             brush.setTransform(QTransform(0.970474, 0.241205, -0.293608, 1.181321, 76.156354, -102.773853))
+            p.setOpacity(0.92 + 0.08 * math.sin(t * 0.41 + 1.3))
             p.fillPath(self.band([(466.14, 179.246), (301.654, 191.674), (228.842, 137.216), (33.86, 143.386)], t, 2.4), brush)
+            p.setOpacity(1.0)
             p.restore()
             if self.dim < 0.3 and not self.art.isNull():
                 p.setOpacity(1.0 - self.dim / 0.3)
