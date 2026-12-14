@@ -3,7 +3,7 @@
 </p>
 
 > **AustralisVI** is a personal fork of [SlaktarnVI](https://github.com/Slaktarn700/SlaktarnVI) by Slaktarn.
-> It adds its own features on top. Done: **runners** (below). Planned: a controller-friendly launcher,
+> It adds its own features on top. Done: **runners** and **controller support** (below). Planned:
 > SteamOS integration and cloud saves. Everything after this box is SlaktarnVI's documentation, with the
 > download and install links pointing at this fork. Report problems with AustralisVI here, not upstream.
 >
@@ -19,6 +19,15 @@
 > beside it, renamed). The launcher passes window mode, frame cap, FSR on or off, frame generation,
 > controls, button icons, mouse and the stats box as `LARP_*` switches, plus any you type for that
 > runner (for example `LARP_DS_TRIGGERS=1`).
+>
+> **Controller:** the launcher works with a game controller: D-pad or left stick to move, A (Cross) to
+> press or open a list, B (Circle) to go back, LB/RB (L1/R1) for the pages, Start (Options) to PLAY,
+> right stick to scroll. It reads Linux's joystick devices (`/dev/input/js*`) itself, with each
+> device's own button map, so an Xbox pad, a DualSense and Steam Input's virtual pad all work, and
+> nothing more is installed. The focused control gets a ring and the buttons are named at the bottom
+> while a pad is in use; while the game runs, the launcher ignores the pad. In SteamOS's Game Mode
+> the launcher fills the screen; give its Steam shortcut a plain gamepad layout, not one that turns
+> the sticks into a mouse.
 
 <p align="center">
   <img src="docs/assets/banner-2.svg" alt="SlaktarnVI: Valhalla, by Slaktarn. An Xbox Series compatibility layer for Linux and AMD Radeon." width="100%">

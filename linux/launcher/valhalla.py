@@ -1312,7 +1312,33 @@ QScrollBar:vertical { background: transparent; width: 8px; }
 QScrollBar::handle:vertical { background: rgba(255,255,255,0.2); border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 QStackedWidget, QWidget#page { background: transparent; }
+QLabel#hints { font-size: 10pt; color: rgba(255,255,255,0.72); background: rgba(8,8,11,0.86);
+    border-top: 1px solid rgba(255,255,255,0.08); padding: 9px 40px; }
 """
+
+# While a game controller is in use (padnav.py): the focused control stands out, without changing
+# any control's size (borders keep their width).
+PAD_STYLE = """
+QPushButton#ghost:focus, QPushButton#seg:focus, QPushButton#segfirst:focus, QPushButton#seglast:focus {
+    border-color: #ffffff; background: rgba(255,255,255,0.18); color: #ffffff; }
+QPushButton#nav:focus { color: #ffffff; background: rgba(255,255,255,0.14); border-radius: 3px; }
+QPushButton#play:focus { border: 3px solid #ffffff; padding: 11px 61px; }
+QComboBox:focus, QLineEdit:focus, QSpinBox:focus { border-color: #ffffff; background: rgba(255,255,255,0.16); }
+QSlider::handle:horizontal:focus { background: """ + ACCENT + """; }
+QMessageBox QPushButton:focus { border: 2px solid #ffffff; }
+"""
+
+
+def game_mode() -> bool:
+    """SteamOS's Game Mode (gamescope's session): the launcher fills the screen there."""
+    return os.environ.get("XDG_CURRENT_DESKTOP", "").lower() == "gamescope" or "GAMESCOPE_WAYLAND_DISPLAY" in os.environ
+
+
+def pad_hints(playstation: bool) -> str:
+    """The bottom line while a pad is used, in its own buttons' names."""
+    a, b, bumpers, start = ("✕", "○", "L1 / R1", "OPTIONS") if playstation else ("A", "B", "LB / RB", "START")
+    parts = [(a, "Select"), (b, "Back"), (bumpers, "Page"), (start, "Play"), ("Right stick", "Scroll")]
+    return "&nbsp;&nbsp;&nbsp;&nbsp;".join(f"<b style='color:#ffffff'>{k}</b>&nbsp;{v}" for k, v in parts)
 
 
 def run_window() -> int:
@@ -1480,6 +1506,12 @@ def run_window() -> int:
             p.setBrush(QColor("#ffffff" if self.isEnabled() else "#6b7079"))
             x = 22 if on else 2
             p.drawEllipse(QRectF(x, 4, 14, 14))
+            if self.hasFocus() and QApplication.instance().property("pad"):
+                # (A pad is in use: padnav.py.) A ring around the switch.
+                from PySide6.QtGui import QPen
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor("#ffffff"), 2))
+                p.drawRoundedRect(QRectF(1, 1, 38, 20), 10, 10)
 
     def label(text: str, name: str, wrap: bool = False) -> QLabel:
         l = QLabel(text)
@@ -1598,6 +1630,11 @@ def run_window() -> int:
             bar.addWidget(label("fork of SlaktarnVI", "credit"))
             v.addLayout(bar)
             v.addWidget(self.stack, 1)
+            # The pad's button hints (padnav.py), while a pad is in use.
+            self.hints = label("", "hints")
+            self.hints.setTextFormat(Qt.RichText)
+            self.hints.hide()
+            v.addWidget(self.hints)
 
             # Launcher music (QtMultimedia; without it the setting says so and stays off).
             self.music_loaded: Path | None = None
@@ -1626,8 +1663,31 @@ def run_window() -> int:
             self.timer = QTimer(self)
             self.timer.timeout.connect(self.tick)
             self.timer.start(2000)
+            import padnav
+            self.pad = padnav.PadNavigator(self, go_page=self.pad_page, page_count=self.stack.count(),
+                                           current_page=self.stack.currentIndex, play=self.pad_play,
+                                           back_home=lambda: self.pad_page(0), on_mode=self.pad_mode)
             self.tick()
             self.check_for_update()
+
+        # A game controller (padnav.py).
+        def pad_page(self, i: int) -> None:
+            self.nav.button(i).click()
+            self.nav.button(i).setFocus()
+
+        def pad_play(self) -> None:
+            if self.play_button.isEnabled():
+                self.pad_page(0)
+                self.play_button.setFocus()
+                self.play_button.click()
+
+        def pad_mode(self, on: bool) -> None:
+            app = QApplication.instance()
+            app.setStyleSheet(STYLE + PAD_STYLE if on else STYLE)
+            self.hints.setText(pad_hints(self.pad.playstation))
+            self.hints.setVisible(on)
+            for t in self.findChildren(Toggle):
+                t.update()
 
         # Pages.
         def go(self, i: int) -> None:
@@ -2330,6 +2390,9 @@ def run_window() -> int:
             self.play_button.setEnabled(not running)
             self.stop_button.setEnabled(running)
             self.game_running = running
+            if hasattr(self, "pad"):
+                # (Playing does not press anything here.)
+                self.pad.set_enabled(not running)
             self.update_music()
             if running:
                 secs = int(time.time() - self.started_at) if self.started_at else 0
@@ -2694,7 +2757,10 @@ def run_window() -> int:
                              start_new_session=True)
 
     w = Window()
-    w.show()
+    if game_mode():
+        w.showFullScreen()
+    else:
+        w.show()
     return app.exec()
 
 
@@ -2705,6 +2771,9 @@ def selftest() -> int:
     for script in ("run.sh", "proton-run.sh", "hw-log.py") + (() if APPIMAGE else ("setup-build.sh", "setup-dlls.sh")):
         assert (BASE / script).exists(), f"{script} in linux/"
     runners.selftest()
+    import gamepad
+    gamepad.selftest()
+    assert 'Cross' not in pad_hints(True) and pad_hints(True).count('✕') == 1 and 'LB / RB' in pad_hints(False)
     # The settings keep the runner, the folders added by hand and the player's switches.
     r = Settings(runner="/x/Larp", runner_folders=["/x/Larp"], runner_env={"/x/Larp": "LARP_DS_TRIGGERS=1"})
     back = Settings(**json.loads(json.dumps(asdict(r))))
