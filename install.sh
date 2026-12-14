@@ -68,10 +68,20 @@ main() {
         total="$(cat "$dev/mem_info_vram_total" 2>/dev/null || echo 0)"
         if (( total > most )); then card="$dev"; most=$total; seen="$(cat "$dev/mem_info_vis_vram_total" 2>/dev/null || echo 0)"; fi
     done
-    [[ -n "$card" ]] || fail "no AMD Radeon card was found. AustralisVI runs on AMD Radeon only (RDNA 3 or 4 recommended)."
-    (( seen >= most )) || fail "resizable BAR is off: the processor reaches $((seen >> 20)) of the card's $((most >> 20)) MB.
+    # Without an AMD card (an NVIDIA PC): the launcher alone, for other runners (SYSTEM, Runner, in it):
+    # AustralisVI's own build runs on AMD only, so it, its tools and Proton Experimental are left out.
+    # (An AMD chip built in beside an NVIDIA card counts as no AMD card: its memory is a few hundred MB.)
+    nvidia=0
+    for dev in /sys/class/drm/card*/device; do [[ "$(cat "$dev/vendor" 2>/dev/null || true)" == 0x10de ]] && nvidia=1; done
+    BUILD=1
+    if [[ -z "$card" ]] || (( nvidia && most < (4 << 30) )); then
+        BUILD=0
+        note "no AMD Radeon card: the launcher alone, for other runners (AustralisVI's own build runs on AMD only)"
+    else
+        (( seen >= most )) || fail "resizable BAR is off: the processor reaches $((seen >> 20)) of the card's $((most >> 20)) MB.
    Turn on 'Above 4G Decoding' and 'Re-Size BAR' (or 'Smart Access Memory') in the BIOS, then run this again."
-    note "AMD Radeon with $((most >> 20)) MB, resizable BAR on"
+        note "AMD Radeon with $((most >> 20)) MB, resizable BAR on"
+    fi
     proton=""
     for steam in "$HOME/.steam/steam" "$HOME/.steam/root" "$HOME/.local/share/Steam" \
                  "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam" "$HOME/.var/app/com.valvesoftware.Steam/data/Steam" \
@@ -81,9 +91,11 @@ main() {
             [[ -x "$lib/steamapps/common/Proton - Experimental/files/bin/wineserver" ]] && { proton="$lib/steamapps/common/Proton - Experimental"; break 2; }
         done < <(printf '%s\n' "$steam"; sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"$/\1/p' "$steam/steamapps/libraryfolders.vdf" 2>/dev/null)
     done
-    [[ -n "$proton" || -n "${PROTON:-}" ]] || fail "Steam's Proton Experimental was not found.
+    if (( BUILD )); then
+        [[ -n "$proton" || -n "${PROTON:-}" ]] || fail "Steam's Proton Experimental was not found.
    Install Steam, then in Steam: Library, search \"Proton Experimental\", Install. Then run this again."
-    note "Proton Experimental: ${proton:-$PROTON}"
+        note "Proton Experimental: ${proton:-$PROTON}"
+    fi
 
     # 2. What the system lacks, all of it at once; installed if you say so.
     say "Step 2 of 6: tools"
@@ -92,7 +104,9 @@ main() {
         missing=()
         local tool
         # (clang, lld and llvm: cargo-xwin's linker and tools for the Windows build.)
-        for tool in git curl unzip tar python3 sha256sum clang lld-link llvm-lib; do
+        local tools=(git curl unzip tar python3 sha256sum)
+        (( BUILD )) && tools+=(clang lld-link llvm-lib)
+        for tool in "${tools[@]}"; do
             command -v "$tool" >/dev/null || missing+=("$tool")
         done
         if command -v python3 >/dev/null && ! python3 -c 'import venv, ensurepip' 2>/dev/null; then missing+=(python3-venv); fi
@@ -127,7 +141,7 @@ main() {
     note "all there"
     # rustup: Rust's own installer (a distribution's Rust has no Windows target).
     export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-    if ! command -v rustup >/dev/null; then
+    if (( BUILD )) && ! command -v rustup >/dev/null; then
         note "rustup (Rust's installer) is missing"
         (( CHECK )) && exit 0
         if ask "Install rustup into your home folder, from https://sh.rustup.rs?"; then
@@ -137,7 +151,7 @@ main() {
             fail "install rustup (https://rustup.rs, or your distribution's rustup package), then run this again"
         fi
     fi
-    note "rustup: $(rustup --version 2>/dev/null | head -1)"
+    (( BUILD )) && note "rustup: $(rustup --version 2>/dev/null | head -1)"
 
     # 3. The source.
     say "Step 3 of 6: the source"
@@ -177,6 +191,7 @@ main() {
     [[ "${VALHALLA_ONLY_SOURCE:-0}" == 1 ]] && { say "the source is ready: $(git log -1 --format='%h %s')"; return 0; }
 
     if (( CHECK )); then
+        (( BUILD )) || { say "the rest: the launcher alone (no AMD card)"; exit 0; }
         say "the rest"
         bash $L/setup-build.sh --check || true
         bash $L/setup-dlls.sh --check $( (( FSR )) || echo --no-fsr ) || true
@@ -196,9 +211,13 @@ main() {
         note "PySide6: in linux/.venv"
     fi
 
-    say "Step 5 of 6: the program (Rust, the build, Microsoft's shader compiler$( (( FSR )) && echo ' and AMD FSR'))"
-    bash $L/setup-build.sh <"$tty"
-    bash $L/setup-dlls.sh $( (( FSR )) || echo --no-fsr )
+    if (( BUILD )); then
+        say "Step 5 of 6: the program (Rust, the build, Microsoft's shader compiler$( (( FSR )) && echo ' and AMD FSR'))"
+        bash $L/setup-build.sh <"$tty"
+        bash $L/setup-dlls.sh $( (( FSR )) || echo --no-fsr )
+    else
+        say "Step 5 of 6: the program: left out (no AMD card; other runners bring their own)"
+    fi
 
     # 6. Your game and the menu entry.
     say "Step 6 of 6: your game"
