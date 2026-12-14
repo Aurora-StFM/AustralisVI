@@ -1220,7 +1220,7 @@ def nvidia_card(cards: str = "/sys/class/drm") -> bool:
 # ---------------------------------------------------------------- the window
 
 # The icon's colours: aurora green and violet over the night's blue.
-ACCENT = "#2cf5a2"
+ACCENT = "#1fe86b"
 ACCENT2 = "#b65cff"
 
 STYLE = """
@@ -1234,7 +1234,7 @@ QPushButton#nav { background: transparent; border: none; border-left: 3px solid 
     letter-spacing: 1px; }
 QPushButton#nav:hover { color: #ffffff; background: rgba(140,190,255,0.06); }
 QPushButton#nav:checked { color: #ffffff; border-left: 3px solid """ + ACCENT + """;
-    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 rgba(44,245,162,0.16), stop:1 rgba(44,245,162,0)); }
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 rgba(31,232,107,0.16), stop:1 rgba(31,232,107,0)); }
 QLabel#herotitle { font-size: 30pt; font-weight: 800; color: #ffffff; }
 QLabel#herosub { font-size: 11pt; color: rgba(255,255,255,0.78); }
 QLabel#pagetitle { font-size: 20pt; font-weight: 700; color: #ffffff; }
@@ -1262,14 +1262,14 @@ QPushButton#seg, QPushButton#segfirst, QPushButton#seglast { background: rgba(0,
 QPushButton#segfirst { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
 QPushButton#seglast { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
 QPushButton#seg:checked, QPushButton#segfirst:checked, QPushButton#seglast:checked {
-    background: rgba(44,245,162,0.18); border-color: """ + ACCENT + """; color: #ffffff; }
+    background: rgba(31,232,107,0.18); border-color: """ + ACCENT + """; color: #ffffff; }
 QPushButton#ghost { background: rgba(0,6,34,0.60); border: 1px solid rgba(140,190,255,0.26); border-radius: 3px;
     padding: 9px 20px; color: #eef0f3; font-weight: 600; }
 QPushButton#ghost:hover { border-color: rgba(255,255,255,0.5); }
 QPushButton#ghost:disabled { color: rgba(255,255,255,0.3); border-color: rgba(255,255,255,0.1); }
 QPushButton#play { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 """ + ACCENT + """, stop:1 """ + ACCENT2 + """);
     color: #000a2e; border: none; border-radius: 3px; font-size: 15pt; font-weight: 800; letter-spacing: 4px; padding: 14px 64px; }
-QPushButton#play:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #6dffc0, stop:1 #cc8aff); }
+QPushButton#play:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #63ff9a, stop:1 #cc8aff); }
 QPushButton#play:disabled { background: rgba(255,255,255,0.12); color: rgba(255,255,255,0.4); }
 QLabel#status { color: rgba(255,255,255,0.72); }
 QLabel#chip { background: rgba(0,6,34,0.62); border: 1px solid rgba(140,190,255,0.20); border-radius: 3px;
@@ -1350,24 +1350,20 @@ def run_window() -> int:
     begin_log()
 
     class Backdrop(QWidget):
-        """The window's sky, as on AustralisVI's icon: night blue from deep to lighter, a few stars, and
-        aurora ribbons (green, a lighter green, violet) that drift slowly and follow the mouse a little.
-        On the PLAY page the title's key art, when its folder has one, rises faded from the bottom;
-        the settings pages darken the sky. While the game runs it stands still (no work for nothing)."""
+        """The window's sky: AustralisVI's icon, stretched over the window. Its own shapes and colours,
+        in its own coordinates (the square from 33.86 to 466.14): the night's blue from top to bottom,
+        a green aurora hanging from the top edge down to a curve that falls to the left, and a violet
+        one over it down to a curve that dips in the middle, each fading towards the top along the
+        icon's tilted gradients. The curves sway slowly and follow the mouse a little. On the PLAY page
+        the title's key art, when its folder has one, rises faded from the bottom; the settings pages
+        darken the sky. While the game runs it stands still."""
 
-        SKY = ((0.0, (0, 2, 40)), (0.55, (0, 14, 72)), (1.0, (0, 34, 111)))  # the icon's gradient
-        # Ribbons: height (of the window), its waves' size, how long they are, their speed, colour, alpha.
-        RIBBONS = ((0.30, 0.060, 1.15, 0.050, (0, 255, 150), 150),
-                   (0.40, 0.045, 0.80, -0.035, (0, 255, 190), 95),
-                   (0.20, 0.050, 1.45, 0.028, (200, 0, 255), 120))
-        DEPTH = 14.0  # pixels the ribbons move with the mouse, at the window's edge
+        ORIGIN, SIZE = 33.86, 432.28  # the icon's square
+        SWAY = 9.0  # icon units the curves' points move, at most
+        DEPTH = 6.0  # icon units they move with the mouse, at the window's edge
 
         def __init__(self) -> None:
             super().__init__()
-            import random
-            rng = random.Random(6)  # the same stars every time
-            self.stars = [(rng.random(), rng.random() ** 1.6 * 0.7, rng.uniform(0.6, 1.6), rng.uniform(0, 6.3))
-                          for _ in range(110)]
             self.art = QPixmap()
             self.faded = QPixmap()
             self.faded_size = (0, 0)
@@ -1398,9 +1394,9 @@ def run_window() -> int:
             p = QPainter(out)
             p.drawPixmap(int((w - art.width()) / 2), int(h - art.height()), art)
             p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-            mask = QLinearGradient(0, h * 0.25, 0, h)
+            mask = QLinearGradient(0, h * 0.35, 0, h)
             mask.setColorAt(0, QColor(0, 0, 0, 0))
-            mask.setColorAt(1, QColor(0, 0, 0, 120))
+            mask.setColorAt(1, QColor(0, 0, 0, 110))
             p.fillRect(0, 0, w, h, mask)
             p.end()
             self.faded = out
@@ -1417,71 +1413,60 @@ def run_window() -> int:
                 self.offset[i] += (target[i] - self.offset[i]) * 0.05
             self.update()
 
-        def ribbon(self, p: "QPainter", t: float, height: float, size: float, length: float, speed: float,
-                   rgb: tuple[int, int, int], alpha: int) -> None:
+        def band(self, edge: list[tuple[float, float]], t: float, seed: float) -> "QPainterPath":
+            """A band from the square's top edge down to `edge` (the icon's curve: its start on the right,
+            two control points, its end on the left), the inner points swaying."""
             from PySide6.QtGui import QPainterPath
-            w, h = self.width(), self.height()
-            base = h * height - self.offset[1] * self.DEPTH
-            amp, k = h * size, 2 * math.pi / (w * length)
-            shift = t * speed * w + self.offset[0] * self.DEPTH
-            steps = 48
-            lower = []
-            upper = []
-            for i in range(steps + 1):
-                x = w * i / steps
-                wave = math.sin(k * (x + shift)) + 0.45 * math.sin(2.3 * k * (x - 0.7 * shift) + 1.3)
-                y = base + amp * wave
-                # The curtain: tall where the wave is high, short where it is low, its top soft.
-                tall = h * (0.10 + 0.07 * (0.5 + 0.5 * math.sin(1.7 * k * (x + 0.4 * shift) + 0.6)))
-                lower.append((x, y))
-                upper.append((x, y - tall))
+            o, n = self.ORIGIN, self.ORIGIN + self.SIZE
+            (x0, y0), (x1, y1), (x2, y2), (x3, y3) = edge
+            dy = self.offset[1] * self.DEPTH
+            sway = [self.SWAY * math.sin(t * speed + seed + phase) for speed, phase in ((0.21, 0.0), (0.17, 1.9), (0.13, 3.1), (0.19, 4.4))]
             path = QPainterPath()
-            path.moveTo(*lower[0])
-            for x, y in lower[1:]:
-                path.lineTo(x, y)
-            for x, y in reversed(upper):
-                path.lineTo(x, y)
+            path.moveTo(o - 40, o - 40)
+            path.lineTo(n + 40, o - 40)
+            path.lineTo(n + 40, y0 + sway[0] + dy)
+            path.cubicTo(x1 + self.offset[0] * self.DEPTH, y1 + sway[1] + dy,
+                         x2 + self.offset[0] * self.DEPTH, y2 + sway[2] + dy, o - 40, y3 + sway[3] + dy)
             path.closeSubpath()
-            top = min(y for _, y in upper)
-            bottom = max(y for _, y in lower)
-            g = QLinearGradient(0, top, 0, bottom)
-            g.setColorAt(0.0, QColor(*rgb, 0))
-            g.setColorAt(0.70, QColor(*rgb, int(alpha * 0.45)))
-            g.setColorAt(0.93, QColor(*rgb, alpha))
-            g.setColorAt(1.0, QColor(*rgb, 0))
-            p.fillPath(path, g)
+            return path
 
         def paintEvent(self, _event: object) -> None:
+            from PySide6.QtGui import QBrush, QTransform
             p = QPainter(self)
             p.setRenderHint(QPainter.Antialiasing)
             w, h = self.width(), self.height()
             t = time.time() - self.started
-            sky = QLinearGradient(0, 0, 0, h)
-            for at, rgb in self.SKY:
-                sky.setColorAt(at, QColor(*rgb))
-            p.fillRect(self.rect(), sky)
+            o, size = self.ORIGIN, self.SIZE
+            # The icon's square over the whole window (a little beyond it, so the bands' sides do not show).
+            p.save()
+            p.scale(w / size, h / size)
+            p.translate(-o, -o)
             p.setPen(Qt.NoPen)
-            for x, y, r, phase in self.stars:
-                twinkle = 0.55 + 0.45 * math.sin(t * 0.8 + phase)
-                p.setBrush(QColor(255, 255, 255, int(150 * twinkle)))
-                p.drawEllipse(QRectF(x * w - self.offset[0] * 4, y * h - self.offset[1] * 4, r, r))
-            p.setCompositionMode(QPainter.CompositionMode_Plus)  # light adds up, as aurorae do
-            for ribbon in self.RIBBONS:
-                self.ribbon(p, t, *ribbon)
-            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+            sky = QLinearGradient(250, o, 250, o + size)
+            sky.setColorAt(0, QColor(0, 2, 40))
+            sky.setColorAt(1, QColor(0, 34, 111))
+            p.fillRect(QRectF(o - 40, o - 40, size + 80, size + 80), sky)
+            # The green: rgba(0,255,175,0) to rgb(0,255,29) along its tilted gradient, at 58 %.
+            green = QLinearGradient(250, 33.86, 250, 130.85)
+            green.setColorAt(0, QColor(0, 255, 175, 0))
+            green.setColorAt(1, QColor(0, 255, 29))
+            brush = QBrush(green)
+            brush.setTransform(QTransform(0.993808, -0.111112, 0.212314, 1.898976, -26.233284, 13.53693))
+            p.setOpacity(0.58)
+            p.fillPath(self.band([(466.14, 185.983), (301.654, 198.411), (228.842, 319.872), (33.86, 326.042)], t, 0.0), brush)
+            p.setOpacity(1.0)
+            # The violet over it: rgba(255,0,0,0) to rgba(200,0,255,0.776) along its own.
+            violet = QLinearGradient(250, 33.86, 250, 234.24)
+            violet.setColorAt(0, QColor(255, 0, 0, 0))
+            violet.setColorAt(1, QColor(200, 0, 255, int(0.776 * 255)))
+            brush = QBrush(violet)
+            brush.setTransform(QTransform(0.970474, 0.241205, -0.293608, 1.181321, 76.156354, -102.773853))
+            p.fillPath(self.band([(466.14, 179.246), (301.654, 191.674), (228.842, 137.216), (33.86, 143.386)], t, 2.4), brush)
+            p.restore()
             if self.dim < 0.3 and not self.art.isNull():
                 p.setOpacity(1.0 - self.dim / 0.3)
                 p.drawPixmap(0, 0, self.faded_art())
                 p.setOpacity(1.0)
-            # The text's side darker, for reading.
-            left = QLinearGradient(0, 0, w * 0.55, 0)
-            left.setColorAt(0, QColor(0, 3, 30, 150))
-            left.setColorAt(1, QColor(0, 3, 30, 0))
-            p.fillRect(0, 0, int(w * 0.55), h, left)
-            bottom = QLinearGradient(0, h * 0.55, 0, h)
-            bottom.setColorAt(0, QColor(0, 3, 30, 0))
-            bottom.setColorAt(1, QColor(0, 3, 30, 170))
-            p.fillRect(0, int(h * 0.55), w, h - int(h * 0.55), bottom)
             if self.dim:
                 p.fillRect(self.rect(), QColor(0, 3, 26, int(255 * self.dim)))
 
