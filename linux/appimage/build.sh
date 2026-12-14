@@ -102,8 +102,8 @@ cp "$dl/LGPL-2.1-or-later.txt" "$app/licenses/FFmpeg-LGPL-2.1.txt"
 cp "$here/AppRun" "$app/AppRun"
 chmod +x "$app/AppRun" "$app/app/linux/"*.sh
 cp "$here/slaktarnvi.desktop" "$app/slaktarnvi.desktop"
-cp "$here/slaktarnvi.svg" "$app/slaktarnvi.svg"
-ln -s slaktarnvi.svg "$app/.DirIcon"
+cp "$here/australisvi.svg" "$app/australisvi.svg"
+ln -s australisvi.svg "$app/.DirIcon"
 
 mkdir -p "$out"
 tool="$work/appimagetool"
