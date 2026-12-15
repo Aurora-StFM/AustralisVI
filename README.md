@@ -72,7 +72,8 @@ It checks the PC first and asks before it installs anything. Then it:
 5. asks where your game is and adds AustralisVI to your applications menu.
 
 The same command updates it later, as does the launcher's **TOOLS, Update AustralisVI** (a `git pull` and a new
-build of what changed). An update leaves alone a clone with changes of your own in it.
+build of what changed). An update leaves alone a clone with changes of your own in it. Update does not start a
+first build: where AustralisVI's own larp was never built (on an NVIDIA PC, say), it updates the launcher alone.
 
 <details>
 <summary>Installer options</summary>
@@ -83,6 +84,7 @@ build of what changed). An update leaves alone a clone with changes of your own 
 | `--dir <folder>` | Where the source goes (default `~/AustralisVI`) |
 | `--yes` | Yes to every question |
 | `--check` | Says what is there and what is missing, changes nothing |
+| `--launcher-only` | The launcher alone, for other runners: AustralisVI's own build is left out |
 | `--no-fsr` | Leaves AMD FSR out |
 | `--no-menu`, `--no-launch` | No menu entry; do not start the launcher at the end |
 

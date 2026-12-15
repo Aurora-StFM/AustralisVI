@@ -14,6 +14,9 @@
 #   --dir <folder>    where the source goes (default ~/AustralisVI)
 #   --yes             yes to every question (installs packages)
 #   --check           says what is there and what is missing, changes nothing
+#   --launcher-only   the launcher alone, for other runners: AustralisVI's own build left out
+#                     (so without an AMD card, and when started from the launcher's Update on a
+#                     PC where the build was never made)
 #   --no-fsr --no-menu --no-launch
 set -euo pipefail
 
@@ -27,7 +30,7 @@ main() {
     (( EUID != 0 )) || fail "start this as yourself, not as root or with sudo: it asks for sudo itself where needed"
     [[ "$(uname -sm)" == "Linux x86_64" ]] || fail "this is for Linux on a 64-bit PC only"
 
-    DIR="" GAME="" FSR=1 MENU=1 LAUNCH=1 CHECK=0 YES=0
+    DIR="" GAME="" FSR=1 MENU=1 LAUNCH=1 CHECK=0 YES=0 ONLY_LAUNCHER=0
     while (( $# )); do
         case "$1" in
             --dir) DIR="${2:?--dir needs a folder}"; shift ;;
@@ -37,6 +40,7 @@ main() {
             --no-fsr) FSR=0 ;;
             --no-menu) MENU=0 ;;
             --no-launch) LAUNCH=0 ;;
+            --launcher-only) ONLY_LAUNCHER=1 ;;
             -h|--help) sed -n '2,17p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed -E 's/^# ?//' || echo "see $REPO"; exit 0 ;;
             *) fail "unknown option $1 (see --help)" ;;
         esac
@@ -74,9 +78,17 @@ main() {
     nvidia=0
     for dev in /sys/class/drm/card*/device; do [[ "$(cat "$dev/vendor" 2>/dev/null || true)" == 0x10de ]] && nvidia=1; done
     BUILD=1
-    if [[ -z "$card" ]] || (( nvidia && most < (4 << 30) )); then
+    if (( ONLY_LAUNCHER )); then
+        BUILD=0
+        note "the launcher alone, for other runners (--launcher-only)"
+    elif [[ -z "$card" ]] || (( nvidia && most < (4 << 30) )); then
         BUILD=0
         note "no AMD Radeon card: the launcher alone, for other runners (AustralisVI's own build runs on AMD only)"
+    elif [[ "$tty" == /dev/null && ! -f "$DIR/target/x86_64-pc-windows-msvc/release/larp.exe" ]]; then
+        # Started without a terminal (the launcher's TOOLS, Update) where AustralisVI's own larp was
+        # never built: an update, not a first build of 10 to 20 minutes with questions no one can answer.
+        BUILD=0
+        note "AustralisVI's own larp was never built here: the launcher alone is updated (in a terminal, ./install.sh builds it)"
     else
         (( seen >= most )) || fail "resizable BAR is off: the processor reaches $((seen >> 20)) of the card's $((most >> 20)) MB.
    Turn on 'Above 4G Decoding' and 'Re-Size BAR' (or 'Smart Access Memory') in the BIOS, then run this again."
@@ -173,6 +185,7 @@ main() {
                 (( FSR )) || args+=(--no-fsr)
                 (( MENU )) || args+=(--no-menu)
                 (( LAUNCH )) || args+=(--no-launch)
+                (( ONLY_LAUNCHER )) && args+=(--launcher-only)
                 VALHALLA_INSTALL_AGAIN=1 exec bash "$DIR/install.sh" "${args[@]}"
             fi
         fi
@@ -191,7 +204,7 @@ main() {
     [[ "${VALHALLA_ONLY_SOURCE:-0}" == 1 ]] && { say "the source is ready: $(git log -1 --format='%h %s')"; return 0; }
 
     if (( CHECK )); then
-        (( BUILD )) || { say "the rest: the launcher alone (no AMD card)"; exit 0; }
+        (( BUILD )) || { say "the rest: the launcher alone"; exit 0; }
         say "the rest"
         bash $L/setup-build.sh --check || true
         bash $L/setup-dlls.sh --check $( (( FSR )) || echo --no-fsr ) || true
@@ -216,7 +229,7 @@ main() {
         bash $L/setup-build.sh <"$tty"
         bash $L/setup-dlls.sh $( (( FSR )) || echo --no-fsr )
     else
-        say "Step 5 of 6: the program: left out (no AMD card; other runners bring their own)"
+        say "Step 5 of 6: the program: left out (the launcher alone; other runners bring their own)"
     fi
 
     # 6. Your game and the menu entry.
