@@ -129,6 +129,15 @@ the shader translation. Later starts are quick.
   release (with `bin/larp.exe`) or a source checkout that was built. The launcher finds them in `~`, `~/Games`,
   `~/Downloads`, `~/Applications`, `~/Projects` and VILauncher's projects; **Add folder** takes one from
   anywhere.
+- **VODKA:** an extracted [VODKA](https://github.com/skuza-oss/vodka/releases) Linux archive
+  (`vodka-linux-x86_64.tar.gz`: `vodka.exe` beside its `linux/` folder) or a built checkout. Found in the same
+  places. Its scripts are VODKA's own, so the launcher gives it its folders one by one (`LARP_LINUX_DATA`,
+  `LARP_LINUX_CACHE`, `WINEPREFIX`, its log as `LARP_LOG_FILE`) and Series S after `--`. Its **Set up** downloads
+  and checks Microsoft's shader compiler (`curl`, `cabextract`; no winetricks) and then prepares its shaders
+  (`--prepare balanced`), which also makes its Proton prefix. VODKA comes without NVIDIA's DLSS DLL: on an
+  NVIDIA PC the launcher gives it a `dlss` folder beside `vodka.exe`, or a LarpCity release's `bin/dlss`, as
+  `LARP_DLSS_PATH`. Its scripts pick the newest GE-Proton (11-16 or later), else Proton Experimental; its own
+  Tauri launcher is not used. Saves and the F10 settings page work as for LarpCity.
 
 Such a runner is started with **its own** `run.sh`, so it starts Proton its own way (with `umu-run`) and keeps up
 with its project's changes. AustralisVI gives it:

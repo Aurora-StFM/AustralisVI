@@ -1029,6 +1029,9 @@ def runner_env(s: Settings, r: runners.Runner, base: dict[str, str]) -> dict[str
     folder as LARP_HOME, the launcher's settings as larp's switches, then the player's own."""
     env = runners.clean_env(base)
     env["LARP_HOME"] = str(runner_home(r))
+    if r.vodka:
+        # VODKA's scripts know no LARP_HOME: its folders one by one (all in the runner's own folder).
+        env.update(runners.vodka_env(runner_home(r)))
     env.update(runners.settings_env(
         fullscreen=s.fullscreen, frame_rate=dict(FRAME_CAPS).get(s.frame_cap, "60"), upscaler=s.upscaler,
         frame_generation=s.frame_generation, keyboard_mouse=s.keyboard_mouse,
@@ -1045,7 +1048,25 @@ def runner_env(s: Settings, r: runners.Runner, base: dict[str, str]) -> dict[str
         for k in ("LARP_UPSCALER", "LARP_FRAME_GENERATION", "LARP_FRAME_GENERATOR"):
             env.pop(k, None)
     env.update(runners.extra_env(s.runner_env.get(r.key, "")))
+    if r.vodka and "LARP_DLSS_PATH" not in env and nvidia_card() and (dlss := dlss_folder(s, r)) is not None:
+        # VODKA comes without NVIDIA's DLSS DLL and looks for it where LARP_DLSS_PATH says.
+        env["LARP_DLSS_PATH"] = str(dlss)
     return env
+
+
+def dlss_folder(s: Settings, r: runners.Runner) -> Path | None:
+    """A folder with NVIDIA's DLSS DLL (nvngx_dlss.dll) for a runner that has none of its own: its own
+    folder's dlss/, then another runner's (a LarpCity release's bin/dlss, which has it), then a runner
+    folder's dlss/ (LarpCity's run.sh links it there)."""
+    places = [r.folder / "dlss", r.exe().parent / "dlss"] if r.folder else []
+    for other in known_runners(s, look=False):
+        if other.folder is not None and other.key != r.key:
+            places += [other.folder / "bin" / "dlss", other.folder / "dlss"]
+    places += sorted(RUNNERS_HOME.glob("*/dlss"))
+    for place in places:
+        if (place / "nvngx_dlss.dll").exists():
+            return place.resolve()
+    return None
 
 
 # The launcher's own picture settings a runner with a settings file takes from that file instead.
@@ -1179,16 +1200,19 @@ def history_label(entry: str) -> str:
 def runner_command(s: Settings, r: runners.Runner) -> list[str]:
     """A runner's start: its run.sh with the game's folder, and Series S when chosen (its run.sh hands
     what follows the game to larp.exe, as series-s.cmd does on Windows)."""
-    return ["bash", str(r.script()), str(s.game_path())] + (["--console", "series-s"] if s.series_s else [])
+    return ["bash"] + runners.run_args(r, s.game_path(), s.series_s)
 
 
 def runner_ready(r: runners.Runner) -> bool:
-    """Whether its one-time setup made its Proton folder."""
+    """Whether its one-time setup was done: its Proton folder made (VODKA: Microsoft's shader compiler
+    beside vodka.exe; its Proton folder is made at its first start)."""
+    if r.vodka:
+        return r.compiler().is_file()
     return r.builtin or (runner_home(r) / "pfx" / "system.reg").exists()
 
 
 def game_pids() -> list[int]:
-    """The game's process: comm `main`, args with `larp.exe run`."""
+    """The game's process: comm `main` (VODKA: `vodka.exe`), args with `larp.exe run` or `vodka.exe run`."""
     out = []
     for proc in Path("/proc").iterdir():
         if not proc.name.isdigit():
@@ -1198,7 +1222,7 @@ def game_pids() -> list[int]:
             args = (proc / "cmdline").read_bytes().replace(b"\0", b" ")
         except OSError:
             continue
-        if comm == "main" and b"larp.exe" in args and b" run" in args:
+        if comm in ("main", "vodka.exe") and (b"larp.exe" in args or b"vodka.exe" in args) and b" run" in args:
             out.append(int(proc.name))
     return out
 
@@ -1398,8 +1422,20 @@ def runner_info(r: runners.Runner, folder: Path) -> list[tuple[str, str, bool]]:
     umu = shutil.which("umu-run", path=runners.clean_env(dict(os.environ))["PATH"])
     rows.append(("umu-run", umu or "missing: its run.sh starts Proton with it (umu-launcher's zipapp in ~/.local/bin)", umu is not None))
     ready = runner_ready(r)
-    rows.append(("Its setup", "done (its Proton folder is made)" if ready else
-                 "not done yet: SYSTEM, Runner, Set up (once: its Proton folder and Microsoft's d3dcompiler_47)", ready))
+    if r.vodka:
+        rows.append(("Its setup", "done (Microsoft's shader compiler is beside vodka.exe)" if ready else
+                     "not done yet: SYSTEM, Runner, Set up (once: Microsoft's shader compiler, then its shaders)", ready))
+        tools = [t for t in ("curl", "cabextract") if shutil.which(t) is None]
+        if tools and not ready:
+            rows.append(("Setup's tools", f"missing: {', '.join(tools)} (its setup downloads the compiler with them)", False))
+        if nvidia_card():
+            dlss = runner_env(Settings.load(), r, {}).get("LARP_DLSS_PATH")
+            rows.append(("NVIDIA DLSS", f"found: {dlss}" if dlss else
+                         "not found: VODKA comes without nvngx_dlss.dll. Put it in a dlss folder beside vodka.exe, "
+                         "or set LARP_DLSS_PATH in its switches (a LarpCity release's bin/dlss is found by itself)", True))
+    else:
+        rows.append(("Its setup", "done (its Proton folder is made)" if ready else
+                     "not done yet: SYSTEM, Runner, Set up (once: its Proton folder and Microsoft's d3dcompiler_47)", ready))
     game = game_exe(folder)
     fault = folder_fault(folder)
     rows.append(("Game files", fault or (str(folder) if game else f"no executable in {folder}"), game is not None and not fault))
@@ -2159,6 +2195,8 @@ def run_window() -> int:
             else:
                 problem = r.problem()
                 state = (f"Cannot start: {problem}." if problem else "Set up." if runner_ready(r)
+                         else "Not set up yet: Set up downloads Microsoft's shader compiler and prepares its shaders "
+                         "(once, a while)." if r.vodka
                          else "Not set up yet: Set up makes its Proton folder (once, some minutes).")
                 text = (f"{r.name}, {private(str(r.folder))}: started by its own linux/run.sh (umu-run, the Proton "
                         f"it picks). Its folder: {private(str(runner_home(r)))}. {state}")
@@ -2543,8 +2581,10 @@ def run_window() -> int:
                 return
             runner = current_runner(self.s)
             if not runner.builtin and not runner_ready(runner) and not runner.problem():
-                if QMessageBox.question(self, APP, f"{runner.name} is not set up yet: its Proton folder and Microsoft's "
-                                        "d3dcompiler_47 are made once (some minutes, in TOOLS). Set it up now?") == QMessageBox.Yes:
+                what = ("Microsoft's shader compiler is downloaded and its shaders are prepared" if runner.vodka else
+                        "its Proton folder and Microsoft's d3dcompiler_47 are made")
+                if QMessageBox.question(self, APP, f"{runner.name} is not set up yet: {what} once (some minutes, "
+                                        "in TOOLS). Set it up now?") == QMessageBox.Yes:
                     self.setup_runner()
                 return
             missing = [f"{what}: {found}" for what, found, ok in system_info(runner=runner) if not ok and what in
@@ -2650,7 +2690,8 @@ def run_window() -> int:
             self.console_out.appendPlainText(f"Setting up {r.name} (its Proton folder: {runner_home(r)})\n")
             self.go(4)
             self.nav.button(4).setChecked(True)
-            self.run_steps([runners.setup_command(r)], env)
+            game = self.s.game_path() if r.vodka and game_exe(self.s.game_path()) is not None else None
+            self.run_steps([runners.setup_command(r, game)], env)
 
         def ended(self, code: int) -> None:
             """The game's script ended: said in the log, and to the user when nobody asked for it."""

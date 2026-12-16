@@ -5,7 +5,11 @@ that has its own Linux start script, linux/run.sh, in the layout larpcity/larp's
 
 - a LarpCity release (bin/larp.exe beside linux/run.sh), or
 - a source checkout that was built (target/x86_64-pc-windows-msvc/release/larp.exe), such as
-  larp-amd-linux.
+  larp-amd-linux, or
+- VODKA (skuza-oss/vodka), a larp fork whose Linux scripts are its own: vodka.exe in place of
+  larp.exe, its folders as LARP_LINUX_DATA, LARP_LINUX_CACHE and WINEPREFIX in place of LARP_HOME,
+  and a setup that installs Microsoft's shader compiler (no winetricks). Its saves and settings.ini
+  are where larp keeps them, so the rest is the same.
 
 Such a runner is started with its own run.sh (umu-run and the Proton it picks), in a folder of its
 own (LARP_HOME: its Proton prefix, caches and log), because builds that translate shaders
@@ -25,14 +29,20 @@ from pathlib import Path
 
 BUILTIN = "builtin"
 WINDOWS_EXE = Path("target") / "x86_64-pc-windows-msvc" / "release" / "larp.exe"
+VODKA_EXE = Path("target") / "x86_64-pc-windows-msvc" / "release" / "vodka.exe"
 
 
 @dataclass(frozen=True)
 class Runner:
     key: str  # BUILTIN, or the runner's folder (absolute)
     name: str
-    kind: str  # "builtin", "release" (bin/larp.exe) or "checkout" (a built source tree)
+    kind: str  # "builtin", "release" (bin/larp.exe; vodka.exe) or "checkout" (a built source tree)
     folder: Path | None = None
+    flavor: str = "larp"  # "larp" (larpcity/larp's Linux scripts) or "vodka" (VODKA's)
+
+    @property
+    def vodka(self) -> bool:
+        return self.flavor == "vodka"
 
     @property
     def builtin(self) -> bool:
@@ -41,6 +51,8 @@ class Runner:
     def exe(self) -> Path | None:
         if self.folder is None:
             return None
+        if self.vodka:
+            return self.folder / ("vodka.exe" if self.kind == "release" else VODKA_EXE)
         return self.folder / ("bin/larp.exe" if self.kind == "release" else WINDOWS_EXE)
 
     def script(self) -> Path | None:
@@ -58,8 +70,14 @@ class Runner:
         if not self.script().is_file():
             return "no linux/run.sh in it"
         if not self.exe().is_file():
-            return "not built yet (no larp.exe): build it with its linux/build.sh" if self.kind == "checkout" else "no bin/larp.exe in it"
+            exe = "vodka.exe" if self.vodka else "larp.exe"
+            return (f"not built yet (no {exe}): build it with its linux/build.sh" if self.kind == "checkout"
+                    else f"no {'vodka.exe' if self.vodka else 'bin/larp.exe'} in it")
         return ""
+
+    def compiler(self) -> Path | None:
+        """VODKA: Microsoft's shader compiler, beside vodka.exe once its setup installed it."""
+        return self.exe().parent / "d3dcompiler_47.dll" if self.vodka and self.folder else None
 
 
 def detect(folder: Path) -> Runner | None:
@@ -71,15 +89,31 @@ def detect(folder: Path) -> Runner | None:
     if not (folder / "linux" / "run.sh").is_file() or not (folder / "linux" / "common.sh").is_file():
         # (common.sh: larpcity/larp's script layout; AustralisVI's and SlaktarnVI's own run.sh have none.)
         return None
-    kind = "release" if (folder / "bin" / "larp.exe").is_file() else "checkout"
+    try:
+        vodka = (folder / "vodka.exe").is_file() or "VODKA" in (folder / "linux" / "common.sh").read_text(errors="replace")
+    except OSError:
+        vodka = False
+    if vodka:
+        kind = "release" if (folder / "vodka.exe").is_file() else "checkout"
+    else:
+        kind = "release" if (folder / "bin" / "larp.exe").is_file() else "checkout"
     if kind == "checkout" and not (folder / "Cargo.toml").is_file():
         return None
-    return Runner(key=str(folder), name=runner_name(folder), kind=kind, folder=folder)
+    return Runner(key=str(folder), name=runner_name(folder), kind=kind, folder=folder,
+                  flavor="vodka" if vodka else "larp")
 
 
 def runner_name(folder: Path) -> str:
-    """A name to show: the release's own ("LarpCity v1.2.4-linux"), the checkout's GitHub repository
-    ("larp-amd-linux (StarMrGamer)"), else the folder's name."""
+    """A name to show: the release's own ("LarpCity v1.2.4-linux"; VODKA's from its CHANGELOG,
+    "VODKA v0.7.6"), the checkout's GitHub repository ("larp-amd-linux (StarMrGamer)"), else the
+    folder's name."""
+    try:
+        if (folder / "vodka.exe").is_file() or "VODKA" in (folder / "linux" / "common.sh").read_text(errors="replace"):
+            text = (folder / "CHANGELOG.md").read_text(errors="replace")
+            m = re.search(r"^##\s*v?(\d+\.\d+\.\d+)", text, re.M)
+            return f"VODKA v{m.group(1)}" if m else "VODKA"
+    except OSError:
+        pass
     try:
         first = (folder / "README-LINUX.txt").read_text(errors="replace").splitlines()[0]
         if m := re.match(r"\s*(\S+ v[\w.\-]+)", first):
@@ -211,15 +245,40 @@ def clean_env(env: dict[str, str]) -> dict[str, str]:
     return out
 
 
-def setup_command(runner: Runner) -> list[str]:
+def setup_command(runner: Runner, game: Path | None = None) -> list[str]:
     """Its one-time setup (Proton prefix, Microsoft's d3dcompiler_47), with winetricks given the Wine
-    of the Proton its scripts picked (SteamOS has no Wine of its own for winetricks to find)."""
+    of the Proton its scripts picked (SteamOS has no Wine of its own for winetricks to find).
+
+    VODKA: its setup.sh downloads the compiler from Microsoft and checks it (curl, cabextract), then
+    its run.sh prepares the shaders (balanced: compute and the graphics pipelines used before), which
+    makes the Proton prefix too, so the first game starts sooner."""
+    if runner.vodka:
+        steps = "bash linux/setup.sh --install-compiler && bash linux/setup.sh --check"
+        if game is not None:
+            steps += f" && bash linux/run.sh --prepare balanced {_quote(str(game))}"
+        return ["bash", "-c", f"cd {_quote(str(runner.folder))} && {steps}"]
     script = (
         'p="$(./linux/setup.sh --check | sed -n "s/^ *proton: *//p")"\n'
         'if [ -x "$p/files/bin/wine" ]; then export WINE="$p/files/bin/wine" WINESERVER="$p/files/bin/wineserver"; fi\n'
         'exec ./linux/setup.sh\n'
     )
     return ["bash", "-c", f"cd {_quote(str(runner.folder))} && {script}"]
+
+
+def vodka_env(home: Path) -> dict[str, str]:
+    """A VODKA runner's folders, all in its own folder (home_of), as its scripts take them: they know
+    no LARP_HOME. The log where the launcher reads the game's log (play.log)."""
+    return {"LARP_LINUX_DATA": str(home / "data"), "LARP_LINUX_CACHE": str(home / "cache"),
+            "WINEPREFIX": str(home / "pfx"), "LARP_LOG_FILE": str(home / "play.log"), "VODKA_RUNNER": "proton"}
+
+
+def run_args(runner: Runner, game: Path, series_s: bool) -> list[str]:
+    """Its run.sh's arguments: the game, then Series S for larp.exe/vodka.exe (VODKA's run.sh wants
+    them after `--`; larpcity/larp's hands on what follows the game)."""
+    console = ["--console", "series-s"] if series_s else []
+    if runner.vodka and console:
+        console = ["--"] + console
+    return [str(runner.script()), str(game)] + console
 
 
 def _quote(s: str) -> str:
@@ -286,6 +345,32 @@ def selftest() -> None:
         assert "LARP_RESOLUTION" not in e and e["LARP_MOUSE_SENS"] == "1.25"
         cmd = setup_command(found["LarpCity v1.2.4-linux"])
         assert cmd[:2] == ["bash", "-c"] and "setup.sh --check" in cmd[2] and "WINESERVER" in cmd[2]
+        # VODKA: its release (vodka.exe at the top) and an unbuilt checkout (its common.sh says VODKA).
+        vk = home / "Games" / "vodka"
+        (vk / "linux").mkdir(parents=True)
+        for f in ("linux/run.sh", "vodka.exe"):
+            (vk / f).write_text("x")
+        (vk / "linux" / "common.sh").write_text("die() { printf 'VODKA: %s' \"$*\"; }\n")
+        (vk / "CHANGELOG.md").write_text("# Changelog\n\n## 0.7.6 - Driving texture streaming\n\n## 0.7.5 - x\n")
+        v = detect(vk)
+        assert v and v.vodka and v.kind == "release" and v.name == "VODKA v0.7.6" and not v.problem(), v
+        assert v.exe() == vk / "vodka.exe" and v.compiler() == vk / "d3dcompiler_47.dll"
+        assert detect(rel).flavor == "larp" and detect(rel).compiler() is None
+        vco = home / "src" / "vodka"
+        (vco / "linux").mkdir(parents=True)
+        (vco / "linux" / "run.sh").write_text("x")
+        (vco / "linux" / "common.sh").write_text("# VODKA\n")
+        (vco / "Cargo.toml").write_text("x")
+        vc = detect(vco)
+        assert vc.vodka and vc.kind == "checkout" and "no vodka.exe" in vc.problem() and vc.exe() == vco / VODKA_EXE
+        cmd = setup_command(v, Path("/games/VI"))
+        assert "--install-compiler" in cmd[2] and "--prepare balanced '/games/VI'" in cmd[2] and "winetricks" not in cmd[2]
+        assert "--prepare" not in setup_command(v)[2]
+        assert run_args(v, Path("/g"), True)[1:] == ["/g", "--", "--console", "series-s"]
+        assert run_args(found["LarpCity v1.2.4-linux"], Path("/g"), True)[1:] == ["/g", "--console", "series-s"]
+        assert run_args(v, Path("/g"), False)[1:] == ["/g"]
+        e = vodka_env(home / "r")
+        assert e["WINEPREFIX"] == str(home / "r" / "pfx") and e["LARP_LOG_FILE"].endswith("play.log")
 
 
 if __name__ == "__main__":
