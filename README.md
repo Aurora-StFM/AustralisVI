@@ -142,6 +142,13 @@ with its project's changes. AustralisVI gives it:
   `series-s.cmd` does on Windows). Not the resolution (larp's docs warn
   that `LARP_RESOLUTION` crashes Series X builds), and with an NVIDIA card not the upscaler, so the runner picks
   DLSS where it has it. Its own settings menu (F10 in LarpCity) has the rest.
+- **its own settings, on GRAPHICS:** once a LarpCity runner has started once, it has a `settings.ini` that its F10
+  menu shows and writes (upscaler with DLSS, FSR or DittoSR, upscaler mode, frame generation up to 6x, Reflex,
+  texture detail, frame-rate cap, resolution and the rest). GRAPHICS then shows that file's options in place of
+  the launcher's resolution, frame cap and FidelityFX, and writes a change back into it, so the launcher and F10
+  always show the same. For those, the launcher passes no `LARP_*` switch, and run.sh's own defaults for them
+  (60 fps, DLSS balanced, Reflex boost...) are kept out, since a switch set in the environment locks that option
+  in F10. A switch you type for the runner on SYSTEM still wins, and shows as fixed.
 - **your own switches** for it, typed in SYSTEM (for example `LARP_LINUX_GPU=nvidia`).
 - **a clean environment:** variables that another launcher or an AppImage may have left (`PYTHONHOME`,
   `PYTHONPATH` and the like, which break Proton's Python) are taken out, and `~/.local/bin` comes first on `PATH`.

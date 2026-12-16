@@ -47,6 +47,7 @@ sys.path.insert(0, str(HERE))  # (python3 -I leaves the script's own folder out 
 import runners  # noqa: E402
 import cloudsave  # noqa: E402
 import steamshortcut  # noqa: E402
+import f10  # noqa: E402
 STEAM_ART = HERE / "steam-art"  # the pictures Add to Steam gives Steam (steam-art/README.md)
 RUNNERS_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "australisvi" / "runners"
 BUILTIN_LOG = LOG_FILE
@@ -1033,13 +1034,91 @@ def runner_env(s: Settings, r: runners.Runner, base: dict[str, str]) -> dict[str
         frame_generation=s.frame_generation, keyboard_mouse=s.keyboard_mouse,
         prompts=dict(BUTTON_ICONS).get(s.button_icons, "xbox"), mouse_sens=mouse_range(s.mouse_sens),
         mouse_invert_y=s.mouse_invert_y, stats=s.stats_overlay))
-    if nvidia_card():
+    if runner_f10(r) is not None:
+        # A runner with its own settings file (LarpCity's settings.ini, its F10 menu): the picture is
+        # the file's, shown and changed on GRAPHICS; set here, these would lock them in F10.
+        for k in F10_OWNS:
+            env.pop(k, None)
+    elif nvidia_card():
         # The launcher's upscaler choice is AMD FSR's; with an NVIDIA card the runner's scripts pick
         # DLSS when they have it (its switches here, or its own F10 menu, can choose otherwise).
         for k in ("LARP_UPSCALER", "LARP_FRAME_GENERATION", "LARP_FRAME_GENERATOR"):
             env.pop(k, None)
     env.update(runners.extra_env(s.runner_env.get(r.key, "")))
     return env
+
+
+# The launcher's own picture settings a runner with a settings file takes from that file instead.
+F10_OWNS = ("LARP_FRAME_RATE", "LARP_UPSCALER", "LARP_UPSCALER_SCALE", "LARP_FRAME_GENERATION",
+            "LARP_FRAME_GENERATOR", "LARP_RESOLUTION")
+
+
+def runner_f10_path(r: runners.Runner) -> Path | None:
+    """Where a runner keeps the settings its F10 menu writes (LarpCity: data/<title>/settings.ini in
+    its LARP_HOME); None for the built-in one, whose settings are the launcher's own (to_game)."""
+    return None if r.builtin else runner_home(r) / "data" / TITLE / "settings.ini"
+
+
+def runner_f10(r: runners.Runner) -> "f10.File | None":
+    """That file, read (f10.py); None before the runner's first start made it, or for an older larp
+    without one."""
+    path = runner_f10_path(r)
+    f = f10.read(path) if path is not None and path.is_file() else None
+    return f if f is not None and f.options else None
+
+
+def f10_fixed(s: Settings, r: runners.Runner) -> dict[str, str]:
+    """The file's options' variables set anyway, by the player (this runner's switches, or the
+    environment the launcher started in): they win over the file, so the launcher shows them locked."""
+    own = dict(os.environ)
+    own.update(runners.extra_env(s.runner_env.get(r.key, "")))
+    return {k: v for k, v in own.items() if k.startswith("LARP_")}
+
+
+def prepare_f10(s: Settings, r: runners.Runner, env: dict[str, str]) -> list[str]:
+    """Before a start with a settings file: run.sh's own defaults for what the file decides are kept
+    out (a BASH_ENV script, f10.bash_env), and a frame-rate cap left at the title's default (30) is
+    set to the launcher's cap, which run.sh used to force. Returns the variables kept out."""
+    f = runner_f10(r)
+    if f is None:
+        return []
+    if f.value("frame_rate") == "default" and "LARP_FRAME_RATE" not in env:
+        try:
+            f10.write(f.path, "picture", "frame_rate", dict(FRAME_CAPS).get(s.frame_cap, "60"))
+        except (OSError, KeyError) as e:
+            log(f"{f.path}: frame_rate not set: {e}")
+    owned = f10.owned_env(f, env)
+    script = runner_home(r) / "australisvi-bash-env.sh"
+    try:
+        script.write_text(f10.bash_env(owned))
+    except OSError as e:
+        log(f"{script}: {e}")
+        return []
+    env["BASH_ENV"] = str(script)
+    return owned
+
+
+def picture_summary(s: Settings) -> list[str]:
+    """Resolution, upscaler, frame generation and frame cap, as the PLAY page's chips and status show
+    them: the launcher's, or the chosen runner's settings file's."""
+    f = runner_f10(current_runner(s))
+    if f is None:
+        return [s.resolution, f"FSR {s.fsr_quality}" if s.upscaler == "fsr" else "Game upscaler",
+                "Frame generation" if s.upscaler == "fsr" and s.frame_generation else "No frame generation",
+                s.frame_cap]
+    res = f.value("resolution")
+    up, mode = f.value("upscaler"), f.value("upscaler_mode")
+    names = {"dlss": "DLSS", "fsr": "FSR", "dittosr": "DittoSR"}
+    if up in names:
+        upscale = names[up] + ("" if mode == "default" else f" {mode}")
+    else:
+        upscale = "Game upscaler"
+    fg, gen = f.value("frame_generation"), f.value("frame_generator")
+    frames = ("No frame generation" if fg in ("off", "default") or up not in names
+              else f"{({'dlss': 'DLSS', 'fsr': 'FSR', 'mvfg': 'MVFG', 'ditto': 'DittoSR'}).get(gen, 'Frame gen')} {fg}")
+    rate = f.value("frame_rate")
+    return ["Game's resolution" if res == "default" else res, upscale, frames,
+            "30 fps" if rate == "default" else ("No limit" if rate == "240" else f"{rate} fps")]
 
 
 def launcher_exe() -> tuple[Path, Path]:
@@ -1874,11 +1953,12 @@ def run_window() -> int:
 
         def build_graphics(self) -> None:
             area, v = page("Graphics", "Picture and AMD FidelityFX. Changes apply the next time the game starts.")
+            self.graphics_sub = v.itemAt(1).widget()
             rows = group(v, "Display")
             self.resolution = QComboBox()
             self.monitor = monitor_sizes()
             self.resolution.addItems(available_resolutions(self.monitor))
-            rows.add("Output resolution", "The size the game renders its frame for.", self.resolution)
+            self.resolution_row = rows.add("Output resolution", "The size the game renders its frame for.", self.resolution)
             self.fullscreen = Toggle()
             rows.add("Fullscreen", "Borderless fullscreen on the primary display; applies on the next launch. "
                      "On an ultrawide screen, 3440x1440 or 5120x1440 fill it: the interface across the whole "
@@ -1886,8 +1966,24 @@ def run_window() -> int:
                      self.fullscreen)
             self.frame_cap = QComboBox()
             self.frame_cap.addItems([n for n, _ in FRAME_CAPS])
-            rows.add("Frame rate cap", "The pace the game runs its frames at.", self.frame_cap)
-            rows = group(v, "AMD FidelityFX")
+            self.frame_cap_row = rows.add("Frame rate cap", "The pace the game runs its frames at.", self.frame_cap)
+            # A runner with its own settings file (LarpCity's settings.ini, its F10 menu): its options,
+            # read from that file and written back to it (show_f10), in place of the launcher's own.
+            self.f10_box = QWidget()
+            self.f10_v = QVBoxLayout(self.f10_box)
+            self.f10_v.setContentsMargins(0, 0, 0, 0)
+            self.f10_v.setSpacing(8)
+            self.f10_box.hide()
+            v.addWidget(self.f10_box)
+            self.f10_seen: tuple | None = None  # the file's path and time it was last shown at
+            self.f10_untested = False  # the untested options shown too
+            self.fx_label = label("AMD FIDELITYFX", "group")
+            v.addSpacing(8)
+            v.addWidget(self.fx_label)
+            v.addSpacing(2)
+            rows = Rows()
+            v.addWidget(rows)
+            self.fx_rows = rows
             self.upscaler = QComboBox()
             self.upscaler.addItem("AMD FSR", "fsr")
             self.upscaler.addItem("The game's own", "game")
@@ -2090,6 +2186,7 @@ def run_window() -> int:
 
         def runner_changed(self) -> None:
             self.show_runner()
+            self.show_f10(again=True)
             self.fill_pc_rows()
             self.refresh()
             self.tick()
@@ -2126,6 +2223,105 @@ def run_window() -> int:
             else:
                 self.s.runner_env.pop(r.key, None)
             self.s.save()
+            self.show_f10(again=True)
+
+        # A runner's own settings file (LarpCity's settings.ini, its F10 menu) on GRAPHICS.
+        def show_f10(self, again: bool = False) -> None:
+            """The chosen runner's settings file as rows of choices, in place of the launcher's own picture
+            settings; built again when the file changed (the F10 menu writes it while the game runs)."""
+            r = current_runner(self.s)
+            path = runner_f10_path(r)
+            try:
+                seen = (str(path), path.stat().st_mtime_ns) if path is not None else None
+            except OSError:
+                seen = (str(path), 0)
+            if seen == self.f10_seen and not again:
+                return
+            self.f10_seen = seen
+            f = runner_f10(r)
+            own = f is None
+            # The launcher's own: what the built-in larp, and a runner without the file, start with.
+            for w in (self.resolution_row, self.frame_cap_row, self.fx_label, self.fx_rows):
+                w.setVisible(own)
+            self.graphics_sub.setText(
+                "Picture and AMD FidelityFX. Changes apply the next time the game starts." if own else
+                f"{r.name}'s own settings: the same file its F10 menu shows and writes, so a change here "
+                "is in F10 and one made in F10 is here. Change them here while the game is closed.")
+            while (item := self.f10_v.takeAt(0)) is not None:
+                if (gone := item.widget()) is not None:
+                    gone.hide()
+                    gone.setParent(None)
+                    gone.deleteLater()
+            self.f10_box.setVisible(not own or (not r.builtin and path is not None))
+            if f is None:
+                if not r.builtin:
+                    note = Rows()
+                    note.add(f"{r.name}'s settings", "Its own settings (DLSS, FSR, frame generation, Reflex, "
+                             "textures and more) show here after its first start, when it has made the file its "
+                             "F10 menu writes. Until then it starts with the launcher's settings above.", QWidget())
+                    self.f10_v.addWidget(note)
+                return
+            fixed = f10_fixed(self.s, r)
+            running = getattr(self, "game_running", False)
+            for section, title in f10.SECTIONS.items():
+                options = [o for o in f.options if o.section == section]
+                if not options or (section == "untested" and not self.f10_untested):
+                    continue
+                self.f10_v.addSpacing(8)
+                self.f10_v.addWidget(label(f"{r.name} · {title} (F10)".upper(), "group"))
+                rows = Rows()
+                self.f10_v.addWidget(rows)
+                for o in options:
+                    box = QComboBox()
+                    for value, text in zip(o.values, o.labels):
+                        box.addItem(text, value)
+                    box.setCurrentIndex(max(0, box.findData(o.value)))
+                    desc = o.desc
+                    if o.when and o.when != "at once":
+                        desc += f" Takes effect {o.when}."
+                    if o.env and o.env in fixed:
+                        box.setEnabled(False)
+                        desc += f" Fixed by {o.env}={fixed[o.env]} (this runner's switches on SYSTEM, or your environment)."
+                    elif running:
+                        box.setEnabled(False)
+                    box.currentIndexChanged.connect(
+                        lambda _i, o=o, box=box: self.f10_changed(o, box.currentData()))
+                    rows.add(o.name, desc, box)
+                if section == "picture" and any(o.section == "untested" for o in f.options):
+                    more = Toggle()
+                    more.setChecked(self.f10_untested)
+                    more.toggled.connect(self.f10_show_untested)
+                    count = sum(o.section == "untested" for o in f.options)
+                    rows.add("Untested settings", f"{count} more the game reads, whose effect under larp is not "
+                             "known (shadows, water, textures by distance...). In F10 too.", more)
+
+        def f10_show_untested(self, on: bool) -> None:
+            self.f10_untested = on
+            QTimer.singleShot(0, lambda: self.show_f10(again=True))
+
+        def f10_changed(self, o: "f10.Option", value: str) -> None:
+            if value is None or value == o.value:
+                return
+            if getattr(self, "game_running", False):
+                QMessageBox.information(self, APP, "Change it in the game's F10 menu while it runs: "
+                                        "it writes the same file.")
+                QTimer.singleShot(0, lambda: self.show_f10(again=True))
+                return
+            path = runner_f10_path(current_runner(self.s))
+            try:
+                f10.write(path, o.section, o.key, value)
+            except (OSError, KeyError) as e:
+                QMessageBox.warning(self, APP, f"{path} could not be changed: {e}")
+                QTimer.singleShot(0, lambda: self.show_f10(again=True))
+                return
+            log(f"{path.name}: {o.key} = {value}")
+            o.value = value
+            try:
+                self.f10_seen = (str(path), path.stat().st_mtime_ns)
+            except OSError:
+                pass
+            self.refresh()
+            self.tick()
 
         def build_tools(self) -> None:
             area, v = page("Tools", "Preparation and files.")
@@ -2266,6 +2462,7 @@ def run_window() -> int:
             self.mouse_invert_y.setChecked(s.mouse_invert_y)
             for b in self.preset_buttons.buttons():
                 b.setChecked(b.property("preset") == s.preset)
+            self.show_f10(again=True)
             self.refresh()
             self.loading = False
 
@@ -2300,10 +2497,9 @@ def run_window() -> int:
             for w in (self.mouse_sens, self.mouse_invert_y):
                 w.setEnabled(self.keyboard_mouse.isChecked())
             # (Which FSR runs is AMD's DLL's to say: the version is in the game's log and the stats box.)
-            up = f"FSR {s.fsr_quality}" if s.upscaler == "fsr" else "GAME UPSCALER"
-            chips = [s.resolution, up.upper(),
-                     "FRAME GENERATION" if s.upscaler == "fsr" and s.frame_generation else "NO FRAME GENERATION",
-                     "SERIES S" if s.series_s else "SERIES X", s.frame_cap.upper(), current_runner(s).name.upper()]
+            res, up, frames, cap = picture_summary(s)
+            chips = [res.upper(), up.upper(), frames.upper(),
+                     "SERIES S" if s.series_s else "SERIES X", cap.upper(), current_runner(s).name.upper()]
             for c, text in zip(self.chip_labels, chips):
                 c.setText(text)
             custom = s.preset == "Custom" and s.base_preset in PRESETS
@@ -2418,6 +2614,9 @@ def run_window() -> int:
             if note:
                 log(note)
             env = runner_env(self.s, r, dict(os.environ))
+            owned = prepare_f10(self.s, r, env)
+            if owned:
+                log(f"  {r.name}'s settings.ini decides (run.sh's defaults kept out): {' '.join(owned)}")
             own = {k: v for k, v in env.items() if k.startswith("LARP_")}
             log(f"Play: {r.name} ({r.folder}), preset {self.s.preset}\n"
                 + "\n".join(f"  {k}={v}" for k, v in sorted(own.items())))
@@ -2513,6 +2712,10 @@ def run_window() -> int:
             running = bool(game_pids()) or (self.game is not None and self.game.poll() is None)
             self.play_button.setEnabled(not running and not self.cloud_busy)
             self.stop_button.setEnabled(running)
+            if running != self.game_running:
+                self.game_running = running
+                self.show_f10(again=True)
+                self.refresh()
             self.game_running = running
             if hasattr(self, "pad"):
                 # (Playing does not press anything here.)
@@ -2527,11 +2730,8 @@ def run_window() -> int:
                 self.status.setText(text)
                 self.side_status.setText("●  GAME RUNNING")
             else:
-                s = self.s
-                parts = [s.resolution,
-                         (f"FSR {s.fsr_quality}" if s.upscaler == "fsr" else "Game upscaler"),
-                         ("Frame generation" if s.upscaler == "fsr" and s.frame_generation else None),
-                         "Series S" if s.series_s else "Series X", s.frame_cap]
+                # (F10 changes the runner's file while the game runs: shown here once it is closed.)
+                self.show_f10()
                 if getattr(self, "last_session_text", None) is None:
                     self.last_session_text = last_session(LOG_FILE) or ""
                 self.status.setText("Ready" + (f"  ·  {self.last_session_text}" if self.last_session_text else ""))

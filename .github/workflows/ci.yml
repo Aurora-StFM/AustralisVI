@@ -44,6 +44,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python3" -I -B cloudsave.py
           QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/venv/bin/python3" -I -B test_cloud.py
           QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/venv/bin/python3" -I -B test_steam.py
+          QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/venv/bin/python3" -I -B test_f10.py
 
   build:
     name: Build and tests
