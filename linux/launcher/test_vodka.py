@@ -44,6 +44,7 @@ L = runpy.run_path(str(Path(__file__).with_name("valhalla.py")))
 g = L["run_window"].__globals__
 g["resizable_bar"] = lambda *a: ("on", True)
 g["nvidia_card"] = lambda *a: True
+g["monitor_sizes"] = lambda *a: [(3840, 2400)]  # the ProArt P16's 16:10 screen
 def wait(cond, secs=10):
     loop = QEventLoop(); t = QTimer(); end = time.time() + secs
     t.timeout.connect(lambda: loop.quit() if cond() or time.time() > end else None); t.start(50); loop.exec(); t.stop()
@@ -65,6 +66,8 @@ def go(app):
     page = w.f10_box.parentWidget().layout()
     assert page.indexOf(w.f10_box) == 3 and not w.f10_box.isHidden()
     assert w.fx_rows.isHidden() and w.resolution_row.isHidden() and not w.frame_cap_row.isHidden()
+    assert not w.vodka_res_row.isHidden() and w.vodka_res.currentData() == "screen"
+    assert w.vodka_res.currentText() == "Match the screen (1920x1200)" and w.vodka_res.findData("2560x1600") > 0
     assert any("Set it up" in l.text() for l in w.f10_box.findChildren(QLabel))
     with patch.object(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes):
         w.play()
@@ -77,10 +80,11 @@ def go(app):
     rh = g["runner_home"](r)
     ran = (home / "vodka-run.txt").read_text()
     assert f"ARGS={game} -- --console series-s" in ran, ran
+    assert "LARP_RESOLUTION=1920x1200\n" in ran, ran  # its shape, not stretched 16:9
     for k, v in (("LARP_LINUX_DATA", rh / "data"), ("LARP_LINUX_CACHE", rh / "cache"), ("WINEPREFIX", rh / "pfx"),
                  ("LARP_LOG_FILE", rh / "play.log"), ("LARP_DLSS_PATH", (rel / "bin/dlss").resolve())):
         assert f"{k}={v}\n" in ran, (k, ran)
-    assert "VODKA_RUNNER=proton" in ran and "LARP_UPSCALER=" not in ran  # NVIDIA, no file yet: VODKA picks DLSS
+    assert "VODKA_RUNNER=proton" in ran and "LARP_UPSCALER=" not in ran, ran  # NVIDIA, no file yet: VODKA picks DLSS
     shared = Path(os.environ["XDG_DATA_HOME"]) / "larp-linux/data/7952987A/storage"
     assert (rh / "data/7952987A/storage").is_symlink() and (shared / "slot2").read_text().strip() == "saved"
     # The saves: LarpCity's moved into the shared folder when the launcher opened; VODKA's links there.
@@ -90,6 +94,14 @@ def go(app):
     assert (Path(os.environ["XDG_DATA_HOME"]) / "larp-linux/data/7952987A/saves/vodka-slot").exists()
     assert g["runner_log"](r) == rh / "play.log" and "72" in (g["last_fps_of"](g["read_tail"](rh / "play.log")) or "")
     assert w.chip_labels[-1].text() == "VODKA V0.7.6"
+    # Its settings.ini (written at its first start) has the window mode: F10's, not the launcher's.
+    (rh / "data/7952987A/settings.ini").write_text(
+        "[picture]\n\n; Window mode. Borderless or windowed.\n; Values: default, borderless, windowed. Takes effect at once. "
+        "LARP_DISPLAY_MODE wins over it.\ndisplay_mode = borderless\n")
+    env = g["runner_env"](w.s, r, {})
+    assert "LARP_DISPLAY_MODE" not in env and env["LARP_RESOLUTION"] == "1920x1200", env
+    w.show_f10(again=True)
+    assert w.fullscreen_row.isHidden() and not w.vodka_res_row.isHidden()
     return 0
 def refuse(*a, **k):
     raise AssertionError(f"unexpected message: {a[2]}")

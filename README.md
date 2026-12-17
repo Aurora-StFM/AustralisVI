@@ -136,7 +136,9 @@ the shader translation. Later starts are quick.
   and checks Microsoft's shader compiler (`curl`, `cabextract`; no winetricks) and then prepares its shaders
   (`--prepare balanced`), which also makes its Proton prefix. VODKA comes without NVIDIA's DLSS DLL: on an
   NVIDIA PC the launcher gives it a `dlss` folder beside `vodka.exe`, or a LarpCity release's `bin/dlss`, as
-  `LARP_DLSS_PATH`. Its scripts pick the newest GE-Proton (11-16 or later), else Proton Experimental; its own
+  `LARP_DLSS_PATH`. Its output size is given as `LARP_RESOLUTION` (VODKA takes it from its launcher alone, not
+  from settings.ini or F10): GRAPHICS, **Output resolution**, by default the size of your screen's shape (1920x1200
+  on a 16:10 screen, 1920x1080 on 16:9, 3440x1440 on 21:9), so the picture is not stretched. Its scripts pick the newest GE-Proton (11-16 or later), else Proton Experimental; its own
   Tauri launcher is not used. Saves and the F10 settings page work as for LarpCity.
 
 **TOOLS, Graphics DLLs** downloads the optional DLLs larp builds load from a folder: NVIDIA DLSS, DLSS Ray

@@ -392,6 +392,32 @@ def fits_a_monitor(res: str, monitors: list[tuple[int, int]]) -> bool:
     return any(resolution_fits(res, m) for m in monitors) if monitors else resolution_fits(res, None)
 
 
+# VODKA's output sizes (its resolution option, larp-game settings.rs): any of them, 16:10 and 21:9
+# included, with its camera, HUD and render pools laid out for that shape (its built-in VI-Ultrawide).
+# It takes them only at the start, from LARP_RESOLUTION (not settings.ini, not F10).
+VODKA_SIZES = ["3840x2400", "3840x2160", "3440x1440", "2560x1600", "2560x1440", "1920x1200", "1920x1080",
+               "1680x1050", "1664x936", "1280x800", "1280x720"]
+
+
+def screen_size(monitors: list[tuple[int, int]]) -> str | None:
+    """The VODKA size of the primary screen's shape: the one 1920 wide (as 1920x1080 for 16:9, the
+    1080p class the launcher defaults to elsewhere), else the largest the screen shows."""
+    if not monitors:
+        return None
+    w, h = monitors[0]
+    same = [s for s in VODKA_SIZES if abs(int(s.split("x")[0]) / int(s.split("x")[1]) - w / h) < 0.01
+            and resolution_fits(s, (w, h))]
+    return next((s for s in same if s.startswith("1920x")), same[0] if same else None)
+
+
+def vodka_resolution(choice: str, monitors: list[tuple[int, int]]) -> str | None:
+    """What a VODKA runner is given as LARP_RESOLUTION: "screen", the screen's shape (screen_size);
+    "default", nothing (VODKA's own 1920x1080); else the size chosen."""
+    if choice == "screen":
+        return screen_size(monitors)
+    return choice if choice in VODKA_SIZES else None
+
+
 def available_resolutions(monitors: list[tuple[int, int]]) -> list[str]:
     """The resolutions the launcher offers on these monitors (at least the smallest)."""
     return [r for r in RESOLUTIONS if fits_a_monitor(r, monitors)] or [RESOLUTIONS[0]]
@@ -450,6 +476,7 @@ class Settings:
     preset: str = "Smooth"
     base_preset: str = "Smooth"  # the preset a Custom set-up came from ("Back to" it)
     resolution: str = "2560x1440"
+    vodka_resolution: str = "screen"  # a VODKA runner's output size (vodka_resolution)
     fullscreen: bool = False
     upscaler: str = "fsr"  # "game": the title's own; "fsr": AMD FSR on the host
     fsr_quality: str = "Quality"
@@ -1043,16 +1070,20 @@ def runner_env(s: Settings, r: runners.Runner, base: dict[str, str]) -> dict[str
         frame_generation=s.frame_generation, keyboard_mouse=s.keyboard_mouse,
         prompts=dict(BUTTON_ICONS).get(s.button_icons, "xbox"), mouse_sens=mouse_range(s.mouse_sens),
         mouse_invert_y=s.mouse_invert_y, stats=s.stats_overlay))
-    if runner_f10(r) is not None:
+    if (f := runner_f10(r)) is not None:
         # A runner with its own settings file (LarpCity's settings.ini, its F10 menu): the picture is
-        # the file's, shown and changed on GRAPHICS; set here, these would lock them in F10.
-        for k in F10_OWNS:
+        # the file's, shown and changed on GRAPHICS; set here, these would lock them in F10. So is any
+        # other of the launcher's switches the file has an option for (VODKA's window mode).
+        for k in set(F10_OWNS) | {o.env for o in f.options if o.env}:
             env.pop(k, None)
     elif nvidia_card():
         # The launcher's upscaler choice is AMD FSR's; with an NVIDIA card the runner's scripts pick
         # DLSS when they have it (its switches here, or its own F10 menu, can choose otherwise).
         for k in ("LARP_UPSCALER", "LARP_FRAME_GENERATION", "LARP_FRAME_GENERATOR"):
             env.pop(k, None)
+    if r.vodka and (res := vodka_resolution(s.vodka_resolution, monitor_sizes())):
+        # Its output size, which VODKA takes from here alone (its settings.ini has no such option).
+        env["LARP_RESOLUTION"] = res
     # The graphics DLLs downloaded on TOOLS, for what the runner has none of its own of.
     env.update(dlls.env_for(DLLS_HOME, lambda p: runner_has(r, p), windows_paths=not r.vodka))
     env.update(runners.extra_env(s.runner_env.get(r.key, "")))
@@ -2036,8 +2067,21 @@ def run_window() -> int:
             self.monitor = monitor_sizes()
             self.resolution.addItems(available_resolutions(self.monitor))
             self.resolution_row = rows.add("Output resolution", "The size the game renders its frame for.", self.resolution)
+            # VODKA's own sizes (16:10 and 21:9 too), given to it as LARP_RESOLUTION.
+            self.vodka_res = QComboBox()
+            fit = screen_size(self.monitor)
+            self.vodka_res.addItem(f"Match the screen ({fit})" if fit else "Match the screen", "screen")
+            self.vodka_res.addItem("VODKA's default (1920x1080)", "default")
+            for size in VODKA_SIZES:
+                if fits_a_monitor(size, self.monitor):
+                    self.vodka_res.addItem(size, size)
+            self.vodka_res_row = rows.add("Output resolution", "The size VODKA renders its frame for, in your screen's "
+                                          "shape so the picture is not stretched (16:10 and 21:9 with the HUD and "
+                                          "camera laid out for them). Larger costs card memory; DLSS or FSR's mode "
+                                          "sets the size rendered before upscaling. At the next start.", self.vodka_res)
+            self.vodka_res_row.hide()
             self.fullscreen = Toggle()
-            rows.add("Fullscreen", "Borderless fullscreen on the primary display; applies on the next launch. "
+            self.fullscreen_row = rows.add("Fullscreen", "Borderless fullscreen on the primary display; applies on the next launch. "
                      "On an ultrawide screen, 3440x1440 or 5120x1440 fill it: the interface across the whole "
                      "width and the movies kept 16:9.",
                      self.fullscreen)
@@ -2326,7 +2370,10 @@ def run_window() -> int:
             # passed to another runner: the resolution (its own run.sh sizes the window), and on an NVIDIA
             # PC AMD FidelityFX (runner_env leaves it out: its run.sh picks DLSS).
             self.resolution_row.setVisible(r.builtin)
+            self.vodka_res_row.setVisible(r.vodka)
             self.frame_cap_row.setVisible(own)
+            # VODKA's file has the window mode (F10's): shown with its options, not as the launcher's.
+            self.fullscreen_row.setVisible(own or not any(o.env == "LARP_DISPLAY_MODE" for o in f.options))
             for w in (self.fx_label, self.fx_rows):
                 w.setVisible(own and (r.builtin or not nvidia_card()))
             self.graphics_sub.setText(
@@ -2625,7 +2672,7 @@ def run_window() -> int:
 
         def connect_changes(self) -> None:
             for w in (self.resolution, self.frame_cap, self.upscaler, self.fsr_quality, self.fg_kind, self.button_icons,
-                      self.stats_style):
+                      self.stats_style, self.vodka_res):
                 w.currentIndexChanged.connect(self.changed)
             for w in self.toggles():
                 w.toggled.connect(self.changed)
@@ -2636,6 +2683,7 @@ def run_window() -> int:
             self.loading = True
             s.resolution = fitted_resolution(s.resolution, self.monitor)
             self.resolution.setCurrentText(s.resolution)
+            self.vodka_res.setCurrentIndex(max(0, self.vodka_res.findData(s.vodka_resolution)))
             self.fullscreen.setChecked(s.fullscreen)
             self.frame_cap.setCurrentText(s.frame_cap)
             self.upscaler.setCurrentIndex(max(0, self.upscaler.findData(s.upscaler)))
@@ -2660,6 +2708,7 @@ def run_window() -> int:
         def read_settings(self) -> None:
             s = self.s
             s.resolution = self.resolution.currentText()
+            s.vodka_resolution = self.vodka_res.currentData() or "screen"
             s.fullscreen = self.fullscreen.isChecked()
             s.frame_cap = self.frame_cap.currentText()
             s.upscaler = self.upscaler.currentData()
