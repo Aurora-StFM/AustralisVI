@@ -55,6 +55,12 @@ def go(app):
     w.runner_box.setCurrentIndex(i); w.runner_chosen(i)
     r = g["current_runner"](w.s)
     assert r.vodka and not g["runner_ready"](r)
+    # GRAPHICS before its first start: the note at the top, no AMD FidelityFX on this NVIDIA PC.
+    from PySide6.QtWidgets import QLabel
+    page = w.f10_box.parentWidget().layout()
+    assert page.indexOf(w.f10_box) == 3 and not w.f10_box.isHidden()
+    assert w.fx_rows.isHidden() and w.resolution_row.isHidden() and not w.frame_cap_row.isHidden()
+    assert any("Set it up" in l.text() for l in w.f10_box.findChildren(QLabel))
     with patch.object(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes):
         w.play()
     wait(lambda: w.tool is None, 15)

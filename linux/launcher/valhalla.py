@@ -2025,7 +2025,8 @@ def run_window() -> int:
             self.f10_v.setContentsMargins(0, 0, 0, 0)
             self.f10_v.setSpacing(8)
             self.f10_box.hide()
-            v.addWidget(self.f10_box)
+            # At the top of the page (after its title): the runner's own settings, or the note that they come.
+            v.insertWidget(3, self.f10_box)
             self.f10_seen: tuple | None = None  # the file's path and time it was last shown at
             self.f10_untested = False  # the untested options shown too
             self.fx_label = label("AMD FIDELITYFX", "group")
@@ -2295,9 +2296,13 @@ def run_window() -> int:
             self.f10_seen = seen
             f = runner_f10(r)
             own = f is None
-            # The launcher's own: what the built-in larp, and a runner without the file, start with.
-            for w in (self.resolution_row, self.frame_cap_row, self.fx_label, self.fx_rows):
-                w.setVisible(own)
+            # The launcher's own: what the built-in larp, and a runner without the file, start with. Not
+            # passed to another runner: the resolution (its own run.sh sizes the window), and on an NVIDIA
+            # PC AMD FidelityFX (runner_env leaves it out: its run.sh picks DLSS).
+            self.resolution_row.setVisible(r.builtin)
+            self.frame_cap_row.setVisible(own)
+            for w in (self.fx_label, self.fx_rows):
+                w.setVisible(own and (r.builtin or not nvidia_card()))
             self.graphics_sub.setText(
                 "Picture and AMD FidelityFX. Changes apply the next time the game starts." if own else
                 f"{r.name}'s own settings: the same file its F10 menu shows and writes, so a change here "
@@ -2311,9 +2316,12 @@ def run_window() -> int:
             if f is None:
                 if not r.builtin:
                     note = Rows()
-                    note.add(f"{r.name}'s settings", "Its own settings (DLSS, FSR, frame generation, Reflex, "
-                             "textures and more) show here after its first start, when it has made the file its "
-                             "F10 menu writes. Until then it starts with the launcher's settings above.", QWidget())
+                    first = ("Set it up (SYSTEM, Runner), then " if not runner_ready(r) else "") + "press PLAY once"
+                    note.add(f"{r.name}'s own settings come after its first start",
+                             f"{first}: at its first start it writes the file its F10 menu shows (DLSS, FSR, frame "
+                             "generation, Reflex, textures and more), and from then on they are here, in step with "
+                             "F10. It writes no such file before that, so until then it starts with the settings "
+                             "below.", QWidget())
                     self.f10_v.addWidget(note)
                 return
             fixed = f10_fixed(self.s, r)
