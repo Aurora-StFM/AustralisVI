@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -174,28 +175,46 @@ def home_of(runner: Runner, base: Path) -> Path:
     return base / f"{slug}-{hashlib.sha1(runner.key.encode()).hexdigest()[:8]}"
 
 
-def link_saves(storage: Path, shared: Path) -> str:
-    """Makes `storage` (a runner's data/<title>/storage) a link to `shared` (the saves of
-    AustralisVI's own build). Saves the runner made by itself before are kept beside it, renamed,
-    never deleted. What was done, for the log ("" when the link was there already)."""
-    shared.mkdir(parents=True, exist_ok=True)
-    if storage.is_symlink():
-        if storage.resolve() == shared.resolve():
+def has_files(folder: Path) -> bool:
+    return folder.is_dir() and any(p.is_file() for p in folder.rglob("*"))
+
+
+def link_saves(own: Path, shared: Path) -> str:
+    """Makes `own` (a runner's data/<title>/saves or /storage) a link to `shared` (the same folder of
+    AustralisVI's own build), so every runner plays the same saves. What the runner had there by itself
+    is never deleted: moved into `shared` when that has no files yet (the runner's progress becomes the
+    shared one), else kept beside it, renamed. Empty folders the runner made go. What was done, for the
+    log ("" when the link was there already)."""
+    if own.is_symlink():
+        if own.resolve() == shared.resolve():
             return ""
-        storage.unlink()
-        storage.symlink_to(shared, target_is_directory=True)
-        return f"saves: {storage} now links to {shared} (it linked elsewhere)"
+        own.unlink()
+        shared.mkdir(parents=True, exist_ok=True)
+        own.symlink_to(shared, target_is_directory=True)
+        return f"saves: {own} now links to {shared} (it linked elsewhere)"
     note = ""
-    if storage.is_dir():
-        if any(storage.iterdir()):
-            kept = storage.with_name(f"storage.before-australisvi-{time.strftime('%Y%m%d-%H%M%S')}")
-            storage.rename(kept)
-            note = f" (its own saves kept in {kept.name})"
+    if own.is_dir():
+        if not has_files(own):
+            shutil.rmtree(own)
+        elif not has_files(shared):
+            if shared.is_dir():
+                shutil.rmtree(shared)  # (empty folders only)
+            shared.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(own), str(shared))
+            note = " (its own saves moved there: there were none yet)"
         else:
-            storage.rmdir()
-    storage.parent.mkdir(parents=True, exist_ok=True)
-    storage.symlink_to(shared, target_is_directory=True)
-    return f"saves: {storage} links to {shared}" + note
+            kept = own.with_name(f"{own.name}.before-australisvi-{time.strftime('%Y%m%d-%H%M%S')}")
+            own.rename(kept)
+            note = f" (its own saves kept in {kept.name}: the shared ones were there already)"
+    shared.mkdir(parents=True, exist_ok=True)
+    own.parent.mkdir(parents=True, exist_ok=True)
+    own.symlink_to(shared, target_is_directory=True)
+    return f"saves: {own} links to {shared}" + note
+
+
+# The folders of data/<title>/ that hold what a player keeps: `saves` (the game's save containers) and
+# `storage` (its options file and cloud folders). Shared by every runner, synced by cloud saves.
+SAVE_FOLDERS = ("saves", "storage")
 
 
 # The launcher's settings as larp's own switches, for a runner's run.sh (which hands every LARP_*
@@ -320,21 +339,27 @@ def selftest() -> None:
         # Each its own folder; the same name in two places is two folders.
         a = home_of(found["LarpCity v1.2.4-linux"], home / "runners")
         assert a.name.startswith("larpcity-v1-2-4-linux-") and a != home_of(Runner(str(home / "x"), "LarpCity v1.2.4-linux", "release", home / "x"), home / "runners")
-        # Saves: an empty folder becomes the link; a folder with saves is kept beside it; a link stays.
-        shared = home / "shared" / "storage"
-        st = home / "r1" / "data" / "T" / "storage"
+        # Saves: an empty folder becomes the link; a runner's saves move into an empty shared folder,
+        # and are kept beside it when the shared one has saves already; a link stays.
+        shared = home / "shared" / "saves"
+        st = home / "r1" / "data" / "T" / "saves"
+        (st / "0009/abc").mkdir(parents=True)  # (VODKA's first start: empty folders)
         assert "links to" in link_saves(st, shared) and st.is_symlink() and st.resolve() == shared.resolve()
         assert link_saves(st, shared) == ""
-        st2 = home / "r2" / "data" / "T" / "storage"
-        st2.mkdir(parents=True)
-        (st2 / "save0").write_text("mine")
+        st2 = home / "r2" / "data" / "T" / "saves"
+        (st2 / "0009/abc/SARC0000~x/v1").mkdir(parents=True)
+        (st2 / "0009/abc/SARC0000~x/v1/0").write_text("larpcity's progress")
         note = link_saves(st2, shared)
-        kept = [p for p in st2.parent.iterdir() if p.name.startswith("storage.before-australisvi-")]
-        assert st2.is_symlink() and len(kept) == 1 and (kept[0] / "save0").read_text() == "mine" and "kept" in note
-        st3 = home / "r3" / "data" / "T" / "storage"
-        st3.parent.mkdir(parents=True)
-        st3.mkdir()
-        assert "links to" in link_saves(st3, shared) and st3.is_symlink() and not any(st3.parent.glob("storage.before*"))
+        assert st2.is_symlink() and "moved there" in note and not any(st2.parent.glob("saves.before*"))
+        assert (shared / "0009/abc/SARC0000~x/v1/0").read_text() == "larpcity's progress"
+        assert (st / "0009/abc/SARC0000~x/v1/0").read_text() == "larpcity's progress"  # r1 sees it too
+        st3 = home / "r3" / "data" / "T" / "saves"
+        st3.mkdir(parents=True)
+        (st3 / "save0").write_text("mine")
+        note = link_saves(st3, shared)
+        kept = [p for p in st3.parent.iterdir() if p.name.startswith("saves.before-australisvi-")]
+        assert st3.is_symlink() and len(kept) == 1 and (kept[0] / "save0").read_text() == "mine" and "kept" in note
+        assert (shared / "0009/abc/SARC0000~x/v1/0").exists() and not (shared / "save0").exists()
         # Switches.
         assert extra_env("LARP_DS_TRIGGERS=1, LARP_DS_LIGHTBAR=off\nbad-name=1 nothing") == {"LARP_DS_TRIGGERS": "1", "LARP_DS_LIGHTBAR": "off"}
         env = clean_env({"PATH": "/usr/bin:" + str(Path.home() / ".local/bin"), "PYTHONHOME": "/tmp/.mount_x/usr", "HOME": "/h"})

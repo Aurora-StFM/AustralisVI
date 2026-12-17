@@ -18,8 +18,9 @@ The cloud folder, `<remote>:<folder>/saves/<title>/`:
     playing.json        a PC that started the game and has not uploaded since
     history/<when>-<pc>/  earlier `current/`s with their manifests (the newest HISTORY_KEEP)
 
-What is synced: the title's storage folder without `settings/` (the game's own picture and options,
-which differ from PC to PC). rclone's own two-way sync (bisync) is not used: its manual warns of data
+What is synced, of the title's data folder (data/<title>/): `saves/`, the game's save containers, and
+`storage/` without `storage/settings/` (the game's own picture and options, which differ from PC to PC).
+The rest of it (larp's settings.ini, its logs, temp/) stays this PC's. rclone's own two-way sync (bisync) is not used: its manual warns of data
 loss when its limitations are not understood, and these few files need no more than this.
 
 No Qt here: valhalla.py runs it in the background. Tested by `selftest()` against rclone itself.
@@ -36,7 +37,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-EXCLUDE = ("settings/**",)  # the game's own per-PC settings in the storage folder
+# rclone's filter rules for the title's data folder: the save containers and the storage folder, not the
+# game's own per-PC settings in it, nothing else. What they leave out is left alone on both sides.
+FILTERS = ("- storage/settings/**", "+ saves/**", "+ storage/**", "- **")
 HISTORY_KEEP = 10  # earlier saves kept in the cloud
 BACKUPS_KEEP = 10  # this PC's saves kept before a download replaced them
 TIMEOUT_S = 120
@@ -61,11 +64,14 @@ def stamp(t: float | None = None) -> str:
 
 
 def excluded(rel: str) -> bool:
-    return any(rel == p[:-3] or rel.startswith(p[:-2]) for p in EXCLUDE)
+    """Whether a file of the title's data folder (its path in it) is left out (FILTERS)."""
+    if rel == "storage/settings" or rel.startswith("storage/settings/"):
+        return True
+    return not (rel.startswith("saves/") or rel.startswith("storage/"))
 
 
 def manifest_of(folder: Path) -> dict[str, dict]:
-    """The save files in `folder` (relative path: sha256 and size), without EXCLUDE."""
+    """The save files in `folder` (relative path: sha256 and size), as FILTERS take them."""
     files: dict[str, dict] = {}
     if not folder.is_dir():
         return files
@@ -132,8 +138,8 @@ class Rclone:
         return sorted(d.rstrip("/") for d in self.run("lsf", "--dirs-only", path, ok_missing=True).splitlines() if d.strip())
 
     def sync(self, src: str, dst: str) -> None:
-        """`dst` made like `src`, EXCLUDE left alone on both sides (never deleted where they are)."""
-        self.run("sync", src, dst, *[a for p in EXCLUDE for a in ("--exclude", p)], "--create-empty-src-dirs")
+        """`dst` made like `src` as FILTERS take them; what they leave out is left alone on both sides."""
+        self.run("sync", src, dst, *[a for f in FILTERS for a in ("--filter", f)], "--create-empty-src-dirs")
 
     def move(self, src: str, dst: str) -> None:
         self.run("moveto", src, dst)
@@ -332,45 +338,48 @@ def selftest(exe: str | None = None) -> None:
         assert rc.remotes() == ["cloud"]
 
         def pc(name: str) -> CloudSaves:
-            storage = t / name / "storage"
-            (storage / "settings").mkdir(parents=True, exist_ok=True)
-            (storage / "settings" / "settings.xml").write_text(f"<{name}'s own picture settings/>")
+            storage = t / name / "7952987A"  # the title's data folder
+            (storage / "storage" / "settings").mkdir(parents=True, exist_ok=True)
+            (storage / "storage" / "settings" / "settings.xml").write_text(f"<{name}'s own picture settings/>")
+            (storage / "saves").mkdir(exist_ok=True)
+            (storage / "settings.ini").write_text(f"; {name}'s larp settings\n")
             return CloudSaves(rc, "cloud", "AustralisVI", "7952987A", storage, t / name / "state", device=name)
 
         tower, deck = pc("SteamTower"), pc("Deck")
         assert tower.decide().action == "nothing", "no saves anywhere"
         # The tower saves and uploads; the cloud has it, without the tower's settings.
-        (tower.storage / "slot0.sav").write_bytes(b"tower 1")
+        (tower.storage / "saves/slot0.sav").write_bytes(b"tower 1")
         d = tower.decide()
         assert d.action == "upload" and d.remote is None
         tower.mark_playing()
         assert deck.decide().playing_elsewhere["device"] == "SteamTower"
         tower.upload()
         tower.clear_playing()
-        assert (t / "drive/AustralisVI/saves/7952987A/current/slot0.sav").read_bytes() == b"tower 1"
-        assert not (t / "drive/AustralisVI/saves/7952987A/current/settings").exists()
+        assert (t / "drive/AustralisVI/saves/7952987A/current/saves/slot0.sav").read_bytes() == b"tower 1"
+        assert not (t / "drive/AustralisVI/saves/7952987A/current/storage/settings").exists()
+        assert not (t / "drive/AustralisVI/saves/7952987A/current/settings.ini").exists()
         assert tower.decide().action == "nothing" and deck.decide().playing_elsewhere is None
         # The Deck, first time, no saves of its own: downloads; its settings stay its own.
         d = deck.decide()
         assert d.action == "download" and d.first
         deck.download()
-        assert (deck.storage / "slot0.sav").read_bytes() == b"tower 1"
-        assert "Deck's own" in (deck.storage / "settings/settings.xml").read_text()
+        assert (deck.storage / "saves/slot0.sav").read_bytes() == b"tower 1"
+        assert "Deck's own" in (deck.storage / "storage/settings/settings.xml").read_text()
         # The Deck plays on and uploads; the tower then downloads it (its old file backed up).
-        (deck.storage / "slot0.sav").write_bytes(b"deck 2")
-        (deck.storage / "slot1.sav").write_bytes(b"deck new slot")
+        (deck.storage / "saves/slot0.sav").write_bytes(b"deck 2")
+        (deck.storage / "saves/slot1.sav").write_bytes(b"deck new slot")
         assert deck.decide().action == "upload"
         deck.upload()
         assert tower.decide().action == "download"
         tower.download()
-        assert (tower.storage / "slot0.sav").read_bytes() == b"deck 2" and (tower.storage / "slot1.sav").exists()
-        assert "SteamTower's own" in (tower.storage / "settings/settings.xml").read_text()
+        assert (tower.storage / "saves/slot0.sav").read_bytes() == b"deck 2" and (tower.storage / "saves/slot1.sav").exists()
+        assert "SteamTower's own" in (tower.storage / "storage/settings/settings.xml").read_text()
         backups = list((t / "SteamTower/state/cloud-backups").iterdir())
-        assert len(backups) == 1 and (backups[0] / "slot0.sav").read_bytes() == b"tower 1"
+        assert len(backups) == 1 and (backups[0] / "saves/slot0.sav").read_bytes() == b"tower 1"
         assert len(tower.history()) == 1, tower.history()
         # Both play without syncing: a conflict, and an upload that would overwrite is refused.
-        (tower.storage / "slot0.sav").write_bytes(b"tower 3")
-        (deck.storage / "slot0.sav").write_bytes(b"deck 3")
+        (tower.storage / "saves/slot0.sav").write_bytes(b"tower 3")
+        (deck.storage / "saves/slot0.sav").write_bytes(b"deck 3")
         deck.upload()
         assert tower.decide().action == "conflict"
         try:
@@ -380,29 +389,29 @@ def selftest(exe: str | None = None) -> None:
             assert "changed since" in str(e)
         # Kept: the cloud's. The tower's goes into the cloud's history, so it is not lost.
         tower.resolve("cloud")
-        assert (tower.storage / "slot0.sav").read_bytes() == b"deck 3"
+        assert (tower.storage / "saves/slot0.sav").read_bytes() == b"deck 3"
         assert any(h.endswith("SteamTower-not-kept") for h in tower.history()), tower.history()
         assert tower.decide().action == "nothing" and deck.decide().action == "nothing"
         # A conflict kept the other way.
-        (tower.storage / "slot0.sav").write_bytes(b"tower 4")
-        (deck.storage / "slot0.sav").write_bytes(b"deck 4")
+        (tower.storage / "saves/slot0.sav").write_bytes(b"tower 4")
+        (deck.storage / "saves/slot0.sav").write_bytes(b"deck 4")
         deck.upload()
         tower.resolve("local")
         assert deck.decide().action == "download"
         deck.download()
-        assert (deck.storage / "slot0.sav").read_bytes() == b"tower 4"
+        assert (deck.storage / "saves/slot0.sav").read_bytes() == b"tower 4"
         # An earlier save back.
         entry = next(h for h in tower.history() if "not-kept" not in h)
         tower.restore(entry)
         assert deck.decide().action == "download"
         # A deleted save file is deleted on the other PC too (it is the save as it is).
-        (tower.storage / "slot1.sav").unlink()
+        (tower.storage / "saves/slot1.sav").unlink()
         tower.upload()
         deck.download()
-        assert not (deck.storage / "slot1.sav").exists()
+        assert not (deck.storage / "saves/slot1.sav").exists()
         # History is pruned to HISTORY_KEEP.
         for i in range(HISTORY_KEEP + 2):
-            (tower.storage / "slot0.sav").write_bytes(b"x%d" % i)
+            (tower.storage / "saves/slot0.sav").write_bytes(b"x%d" % i)
             tower.upload()
             time.sleep(1.05)  # (entries are named by the second)
         assert len(tower.history()) == HISTORY_KEEP, len(tower.history())
@@ -411,7 +420,7 @@ def selftest(exe: str | None = None) -> None:
         assert other.root == "cloud:Games/Saves/saves/7952987A" and other.state_file != tower.state_file
         assert other.decide().action == "upload"
         other.upload()
-        assert (t / "drive/Games/Saves/saves/7952987A/current/slot0.sav").exists() and tower.decide().action == "nothing"
+        assert (t / "drive/Games/Saves/saves/7952987A/current/saves/slot0.sav").exists() and tower.decide().action == "nothing"
         top = CloudSaves(rc, "cloud", "", "7952987A", tower.storage, t / "SteamTower" / "state", device="SteamTower")
         assert top.root == "cloud:saves/7952987A"
         assert rc.dirs("cloud:") == ["AustralisVI", "Games"], rc.dirs("cloud:")
@@ -422,7 +431,9 @@ def selftest(exe: str | None = None) -> None:
             raise AssertionError("no error from a missing remote")
         except CloudError:
             pass
-        assert excluded("settings/settings.xml") and excluded("settings") and not excluded("settingsX.sav")
+        assert excluded("storage/settings/settings.xml") and excluded("storage/settings") and not excluded("storage/settingsX.sav")
+        assert not excluded("saves/0009/x/SARC0000~a/v1/0") and excluded("settings.ini") and excluded("temp/x.dmp")
+        assert "SteamTower's larp" in (tower.storage / "settings.ini").read_text()  # never synced
 
 
 if __name__ == "__main__":

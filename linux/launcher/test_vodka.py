@@ -21,6 +21,7 @@ if [ "$1" = --prepare ]; then echo "prepare $2 $3" >> "$HOME/vodka-saw.txt"; mkd
 mkdir -p "$LARP_LINUX_DATA/7952987A/storage"
 echo "host: 72.0 fps, 13.9 ms/frame (x), 1234 draws/frame" > "$LARP_LOG_FILE"
 echo "saved" > "$LARP_LINUX_DATA/7952987A/storage/slot2"
+echo "vodka saved" > "$LARP_LINUX_DATA/7952987A/saves/vodka-slot"
 sleep 1
 ''')
 for f in ("setup.sh", "run.sh"): (vk / "linux" / f).chmod(0o755)
@@ -32,6 +33,10 @@ for f in ("bin/larp.exe", "linux/common.sh", "linux/run.sh", "bin/dlss/nvngx_dls
 game = home / "Games/game"; game.mkdir(parents=True)
 with open(game / "main.exe", "wb") as f: f.truncate(5 << 20)
 
+# LarpCity played before AustralisVI shared `saves`: its progress is in its own folder only.
+lc_saves = home / ".local/share/australisvi/runners/larpcity-v1-2-4-linux-2e215c69/data/7952987A/saves"
+(lc_saves / "0009000000000001/x/SARC0000~a/v1").mkdir(parents=True)
+(lc_saves / "0009000000000001/x/SARC0000~a/v1/0").write_text("larpcity progress")
 from unittest.mock import patch
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -78,6 +83,11 @@ def go(app):
     assert "VODKA_RUNNER=proton" in ran and "LARP_UPSCALER=" not in ran  # NVIDIA, no file yet: VODKA picks DLSS
     shared = Path(os.environ["XDG_DATA_HOME"]) / "larp-linux/data/7952987A/storage"
     assert (rh / "data/7952987A/storage").is_symlink() and (shared / "slot2").read_text().strip() == "saved"
+    # The saves: LarpCity's moved into the shared folder when the launcher opened; VODKA's links there.
+    assert lc_saves.is_symlink() and (rh / "data/7952987A/saves").is_symlink()
+    assert (rh / "data/7952987A/saves/0009000000000001/x/SARC0000~a/v1/0").read_text() == "larpcity progress"
+    assert (rh / "data/7952987A/saves/vodka-slot").read_text().strip() == "vodka saved"
+    assert (Path(os.environ["XDG_DATA_HOME"]) / "larp-linux/data/7952987A/saves/vodka-slot").exists()
     assert g["runner_log"](r) == rh / "play.log" and "72" in (g["last_fps_of"](g["read_tail"](rh / "play.log")) or "")
     assert w.chip_labels[-1].text() == "VODKA V0.7.6"
     return 0

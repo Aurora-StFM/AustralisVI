@@ -770,8 +770,11 @@ def stats_style(s: Settings) -> tuple[str, str, str, str]:
 # change made in either place is the one the next game starts with.
 TITLE = "7952987A"
 GAME_DATA = STORE / "data" / TITLE
-# The saves (the title's storage). Other runners' storage folders link here (runners.link_saves).
+# The title's storage (its options file, cloud folders). Other runners' storage folders link here.
 SHARED_SAVES = GAME_DATA / "storage"
+# The game's saves (its save containers, beside storage). Other runners' saves folders link here too
+# (link_all_saves), and cloud saves syncs both (cloudsave.py).
+SHARED_SAVE_FILES = GAME_DATA / "saves"
 GAME_SETTINGS = GAME_DATA / "settings.ini"
 MENU_FILE = GAME_DATA / "menu_style.ini"
 # The menu file's mark that the launcher wrote it: a setting at the menu's default (which the menu
@@ -1179,12 +1182,30 @@ def steam_status() -> str:
     return f"In Steam ({len(there)} of {len(configs)} accounts), with {there[0][1]} pictures of its own. ({art}.)"
 
 
+def link_all_saves() -> None:
+    """Every runner's saves and storage folders as links to the shared ones (runners.link_saves), at the
+    start and before each game: the runner with the newest saves first, so that when the shared folder
+    has none yet (a LarpCity runner played before AustralisVI shared `saves`), its progress becomes the
+    shared one; another's is kept beside its link."""
+    def newest(d: Path) -> float:
+        files = [p for p in d.rglob("*") if p.is_file()] if d.is_dir() and not d.is_symlink() else []
+        return max((p.stat().st_mtime for p in files), default=0.0)
+
+    for name in runners.SAVE_FOLDERS:
+        shared = GAME_DATA / name
+        homes = sorted(RUNNERS_HOME.glob(f"*/data/{TITLE}"), key=lambda d: -newest(d / name))
+        for d in homes:
+            note = runners.link_saves(d / name, shared)
+            if note:
+                log(note)
+
+
 def cloud_saves(s: Settings) -> cloudsave.CloudSaves | None:
     """The cloud saves as chosen, or None when off or without rclone."""
     exe = cloudsave.find_rclone()
     if not s.cloud_remote or not exe:
         return None
-    return cloudsave.CloudSaves(cloudsave.Rclone(exe), s.cloud_remote, s.cloud_folder, TITLE, SHARED_SAVES, STORE)
+    return cloudsave.CloudSaves(cloudsave.Rclone(exe), s.cloud_remote, s.cloud_folder, TITLE, GAME_DATA, STORE)
 
 
 def cloud_status(s: Settings) -> str:
@@ -1820,6 +1841,11 @@ def run_window() -> int:
             super().__init__()
             self.s = Settings.load()
             use_runner_log(current_runner(self.s))
+            if not game_pids():  # (never while a game has them open)
+                try:
+                    link_all_saves()
+                except OSError as e:
+                    log(f"saves: not linked: {e}")
             self.loading = True
             self.started_at = 0.0
             self.game: subprocess.Popen | None = None
@@ -2773,13 +2799,12 @@ def run_window() -> int:
         def play_runner(self, r: runners.Runner) -> None:
             """Another larp build: its own run.sh, in its own folder, with the shared saves."""
             home = runner_home(r)
+            (home / "data" / TITLE).mkdir(parents=True, exist_ok=True)
             try:
-                note = runners.link_saves(home / "data" / TITLE / "storage", SHARED_SAVES)
+                link_all_saves()
             except OSError as e:
                 QMessageBox.warning(self, APP, f"The saves could not be linked into {r.name}'s folder: {e}")
                 return
-            if note:
-                log(note)
             env = runner_env(self.s, r, dict(os.environ))
             owned = prepare_f10(self.s, r, env)
             if owned:

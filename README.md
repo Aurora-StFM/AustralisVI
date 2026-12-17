@@ -155,8 +155,11 @@ with its project's changes. AustralisVI gives it:
 
 - **a folder of its own**, `~/.local/share/australisvi/runners/<name>`, for its Proton prefix, caches and
   `play.log`: builds that translate shaders differently must not share caches.
-- **the shared saves:** its `data/7952987A/storage` is a link to the built-in one's, so your progress follows you
-  from runner to runner. Saves a runner had made by itself before are renamed and kept beside it, never deleted.
+- **the shared saves:** its `data/7952987A/saves` (the game's save containers) and `data/7952987A/storage` are
+  links to the built-in one's in `~/.local/share/larp-linux/data/7952987A/`, so your progress follows you from
+  runner to runner. Linked when the launcher opens and before each game. Saves a runner made by itself before
+  are never deleted: moved into the shared folder when that has none yet (the newest runner's first), else
+  renamed and kept beside the link.
 - **the launcher's settings** as larp's `LARP_*` switches: window mode, frame cap, FSR on or off, frame
   generation, controls, button icons, mouse and the stats box (and Series S as `--console series-s`, as larp's
   `series-s.cmd` does on Windows). Not the resolution (larp's docs warn
@@ -198,7 +201,8 @@ distrobox enter devbox -- distrobox-export --bin /usr/bin/cabextract --export-pa
 **SYSTEM, Cloud saves** keeps your saves in an [rclone](https://rclone.org) remote, so every PC you play on has
 the same progress. Set the remote up once per PC with rclone (`rclone config`) or a program for it such as Rclone
 Manager, then choose it there, and the folder in it (typed, or **Browse…**, which also makes a new one); the
-saves go into `saves/7952987A/` in that folder. A remote set up on one PC can be copied to another with rclone's config file
+saves go into `saves/7952987A/` in that folder. What is synced is the game's `saves/` folder and its `storage/`
+folder without `storage/settings/` (the game's own picture settings, which stay each PC's). A remote set up on one PC can be copied to another with rclone's config file
 (`rclone config file` says where it is; it holds the remote's login).
 
 | When | What happens |

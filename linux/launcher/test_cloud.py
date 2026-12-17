@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 L = runpy.run_path(str(Path(__file__).with_name("valhalla.py")))
 g = L["run_window"].__globals__
 cs = g["cloudsave"]
-saves = g["SHARED_SAVES"]
+saves = g["GAME_DATA"]  # the title's data folder: saves/ and storage/ are synced
 root = cloud / "AustralisVI/saves/7952987A"
 
 
@@ -44,49 +44,50 @@ def go(app):
     assert w.s.cloud_remote == "gdrive" and "not synced from this PC yet" in w.cloud_desc.text()
 
     # A save here; PLAY uploads it first, marks this PC as playing, then starts the game.
-    (saves / "settings").mkdir(parents=True, exist_ok=True)
-    (saves / "settings/settings.xml").write_text("<this PC's picture/>")
-    (saves / "slot0.sav").write_bytes(b"here 1")
+    (saves / "storage/settings").mkdir(parents=True, exist_ok=True)
+    (saves / "saves").mkdir(parents=True, exist_ok=True)
+    (saves / "storage/settings/settings.xml").write_text("<this PC's picture/>")
+    (saves / "saves/slot0.sav").write_bytes(b"here 1")
     w.play()
     settle(lambda: launched)
     assert launched, "the game did not start"
-    assert (root / "current/slot0.sav").read_bytes() == b"here 1" and not (root / "current/settings").exists()
+    assert (root / "current/saves/slot0.sav").read_bytes() == b"here 1" and not (root / "current/storage/settings").exists()
     assert json.loads((root / "playing.json").read_text())["device"] == cs.device_name()
     assert "synced" in w.cloud_line.text(), w.cloud_line.text()
 
     # The game ends: its newer save goes up, the playing mark away.
-    (saves / "slot0.sav").write_bytes(b"here 2")
+    (saves / "saves/slot0.sav").write_bytes(b"here 2")
     w.cloud_upload_after_game()
     settle(idle)
-    assert (root / "current/slot0.sav").read_bytes() == b"here 2" and not (root / "playing.json").exists()
+    assert (root / "current/saves/slot0.sav").read_bytes() == b"here 2" and not (root / "playing.json").exists()
 
     # Another PC plays and uploads: PLAY here downloads it first.
-    other_storage = home / "deck/storage"
+    other_storage = home / "deck/7952987A"
     deck = cs.CloudSaves(cs.Rclone(shutil.which("rclone")), "gdrive", "AustralisVI", "7952987A", other_storage,
                          home / "deck/state", device="Deck")
     assert deck.decide().action == "download"
     deck.download()
-    (other_storage / "slot0.sav").write_bytes(b"deck 3")
+    (other_storage / "saves/slot0.sav").write_bytes(b"deck 3")
     deck.upload()
     launched.clear()
     w.play()
     settle(lambda: launched)
-    assert launched and (saves / "slot0.sav").read_bytes() == b"deck 3"
-    assert (saves / "settings/settings.xml").read_text() == "<this PC's picture/>"
+    assert launched and (saves / "saves/slot0.sav").read_bytes() == b"deck 3"
+    assert (saves / "storage/settings/settings.xml").read_text() == "<this PC's picture/>"
     w.cloud_upload_after_game()
     settle(idle)
 
     # Both changed: the question; the cloud's kept, this PC's into the cloud's history.
-    (saves / "slot0.sav").write_bytes(b"here 4")
+    (saves / "saves/slot0.sav").write_bytes(b"here 4")
     deck.download() if deck.decide().action == "download" else None
-    (other_storage / "slot0.sav").write_bytes(b"deck 4")
+    (other_storage / "saves/slot0.sav").write_bytes(b"deck 4")
     deck.upload()
     launched.clear()
     asked = []
     with patch.object(type(w), "ask_conflict", lambda self, d: asked.append(d.action) or "cloud"):
         w.play()
         settle(lambda: launched)
-    assert asked == ["conflict"] and (saves / "slot0.sav").read_bytes() == b"deck 4"
+    assert asked == ["conflict"] and (saves / "saves/slot0.sav").read_bytes() == b"deck 4"
     assert any(p.name.endswith("not-kept") for p in (root / "history").iterdir())
     w.cloud_upload_after_game()
     settle(idle)
@@ -115,32 +116,32 @@ def go(app):
         settle(lambda: "the same" in said[-1])
         assert "the same" in said[-1], said[-1]
         # This PC's newer: uploaded.
-        (saves / "slot0.sav").write_bytes(b"here 5")
+        (saves / "saves/slot0.sav").write_bytes(b"here 5")
         w.cloud_upload()
         settle(lambda: said[-1].startswith("Uploaded"))
-        assert (root / "current/slot0.sav").read_bytes() == b"here 5"
+        assert (root / "current/saves/slot0.sav").read_bytes() == b"here 5"
         # The Deck's newer: downloaded.
         deck.download()
-        (other_storage / "slot0.sav").write_bytes(b"deck 6")
+        (other_storage / "saves/slot0.sav").write_bytes(b"deck 6")
         deck.upload()
         w.cloud_download()
         settle(lambda: said[-1].startswith("Downloaded"))
-        assert (saves / "slot0.sav").read_bytes() == b"deck 6"
+        assert (saves / "saves/slot0.sav").read_bytes() == b"deck 6"
         # Uploading over the cloud's newer save: asked first, then done; the cloud's into its history.
-        (other_storage / "slot0.sav").write_bytes(b"deck 7")
+        (other_storage / "saves/slot0.sav").write_bytes(b"deck 7")
         deck.upload()
-        (saves / "slot0.sav").write_bytes(b"here 7")
+        (saves / "saves/slot0.sav").write_bytes(b"here 7")
         with patch.object(QMessageBox, "question", lambda *a, **k: said.append(a[2]) or QMessageBox.Yes):
             w.cloud_upload()
             settle(lambda: said[-1].startswith("Uploaded"))
-        assert "newer save" in said[-2] and (root / "current/slot0.sav").read_bytes() == b"here 7"
+        assert "newer save" in said[-2] and (root / "current/saves/slot0.sav").read_bytes() == b"here 7"
         # Downloading over this PC's newer save: asked first; "no" leaves it.
-        (saves / "slot0.sav").write_bytes(b"here 8")
+        (saves / "saves/slot0.sav").write_bytes(b"here 8")
         with patch.object(QMessageBox, "question", lambda *a, **k: said.append(a[2]) or QMessageBox.No):
             w.cloud_download()
             settle(idle)
             settle(secs=0.3)
-        assert "changed since its last sync" in said[-1] and (saves / "slot0.sav").read_bytes() == b"here 8"
+        assert "changed since its last sync" in said[-1] and (saves / "saves/slot0.sav").read_bytes() == b"here 8"
         w.cloud_upload()
         settle(lambda: said[-1].startswith("Uploaded"))
 
@@ -158,7 +159,7 @@ def go(app):
     launched.clear()
     w.play()
     settle(lambda: launched)
-    assert (cloud / "Games/Saves/saves/7952987A/current/slot0.sav").exists()
+    assert (cloud / "Games/Saves/saves/7952987A/current/saves/slot0.sav").exists()
     w.cloud_upload_after_game()
     settle(idle)
     # Browsing into the first folder and up again, then using it; and the folder typed.
