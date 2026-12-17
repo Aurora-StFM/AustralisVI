@@ -46,6 +46,8 @@ jobs:
           QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/venv/bin/python3" -I -B test_steam.py
           QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/venv/bin/python3" -I -B test_f10.py
           QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/venv/bin/python3" -I -B test_vodka.py
+          "$RUNNER_TEMP/venv/bin/python3" -I -B dlls.py
+          QT_QPA_PLATFORM=offscreen "$RUNNER_TEMP/venv/bin/python3" -I -B test_dlls.py
 
   build:
     name: Build and tests

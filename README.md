@@ -139,6 +139,17 @@ the shader translation. Later starts are quick.
   `LARP_DLSS_PATH`. Its scripts pick the newest GE-Proton (11-16 or later), else Proton Experimental; its own
   Tauri launcher is not used. Saves and the F10 settings page work as for LarpCity.
 
+**TOOLS, Graphics DLLs** downloads the optional DLLs larp builds load from a folder: NVIDIA DLSS, DLSS Ray
+Reconstruction, Reflex 2 Frame Warp, Streamline (DLSS frame generation, Reflex), the MFG-Unlocker, the DLSS INT8
+accelerator, AMD FSR, Intel XeSS and SDL3. It is VODKA's launcher's list: the same releases (NVIDIA's, AMD's,
+Intel's, libsdl's and the projects' own), and every file and pinned archive is checked against VODKA's SHA-256
+before it is put in place. **Get them** takes the ones for this PC's card. They are kept in
+`~/.local/share/australisvi/dlls/` and given to every runner that has none of its own (`LARP_DLSS_PATH`,
+`LARP_STREAMLINE_DIR`, `LARP_FSR_PATH`, `LARP_XESS_PATH`, `LARP_SDL_PATH`, `LARP_MFG_UNLOCKER`,
+`LARP_DLSS_INT8_DIR`): a LarpCity release's own `bin/dlss` or `bin/fsr` is used before them, and a switch you set
+for the runner wins over both. The INT8 accelerator is only used once you set `LARP_DLSS_INT8` in the runner's
+switches. VODKA's Windows-only ones (the Agility SDK, DLSS 5 neural rendering) are not offered.
+
 Such a runner is started with **its own** `run.sh`, so it starts Proton its own way (with `umu-run`) and keeps up
 with its project's changes. AustralisVI gives it:
 

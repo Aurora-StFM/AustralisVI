@@ -48,8 +48,11 @@ import runners  # noqa: E402
 import cloudsave  # noqa: E402
 import steamshortcut  # noqa: E402
 import f10  # noqa: E402
+import dlls  # noqa: E402
 STEAM_ART = HERE / "steam-art"  # the pictures Add to Steam gives Steam (steam-art/README.md)
 RUNNERS_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "australisvi" / "runners"
+# Graphics DLLs downloaded on TOOLS (dlls.py), for every runner that has none of its own.
+DLLS_HOME = RUNNERS_HOME.parent / "dlls"
 BUILTIN_LOG = LOG_FILE
 
 
@@ -1047,11 +1050,23 @@ def runner_env(s: Settings, r: runners.Runner, base: dict[str, str]) -> dict[str
         # DLSS when they have it (its switches here, or its own F10 menu, can choose otherwise).
         for k in ("LARP_UPSCALER", "LARP_FRAME_GENERATION", "LARP_FRAME_GENERATOR"):
             env.pop(k, None)
+    # The graphics DLLs downloaded on TOOLS, for what the runner has none of its own of.
+    env.update(dlls.env_for(DLLS_HOME, lambda p: runner_has(r, p), windows_paths=not r.vodka))
     env.update(runners.extra_env(s.runner_env.get(r.key, "")))
     if r.vodka and "LARP_DLSS_PATH" not in env and nvidia_card() and (dlss := dlss_folder(s, r)) is not None:
         # VODKA comes without NVIDIA's DLSS DLL and looks for it where LARP_DLSS_PATH says.
         env["LARP_DLSS_PATH"] = str(dlss)
     return env
+
+
+def runner_has(r: runners.Runner, p: "dlls.Package") -> bool:
+    """Whether a runner brings package `p` itself: in its own folder where its larp looks (a LarpCity
+    release's bin/dlss, bin/fsr; beside vodka.exe), or linked into its folder by its run.sh (LarpCity's
+    dlss/). Then its own is used, not the downloaded one."""
+    if r.builtin or r.folder is None or not p.marker:
+        return False
+    places = [r.exe().parent / p.folder, r.folder / "bin" / p.folder, runner_home(r) / p.folder]
+    return any((place / p.marker).is_file() for place in places)
 
 
 def dlss_folder(s: Settings, r: runners.Runner) -> Path | None:
@@ -1431,8 +1446,8 @@ def runner_info(r: runners.Runner, folder: Path) -> list[tuple[str, str, bool]]:
         if nvidia_card():
             dlss = runner_env(Settings.load(), r, {}).get("LARP_DLSS_PATH")
             rows.append(("NVIDIA DLSS", f"found: {dlss}" if dlss else
-                         "not found: VODKA comes without nvngx_dlss.dll. Put it in a dlss folder beside vodka.exe, "
-                         "or set LARP_DLSS_PATH in its switches (a LarpCity release's bin/dlss is found by itself)", True))
+                         "not found: VODKA comes without nvngx_dlss.dll. TOOLS, Graphics DLLs downloads it "
+                         "(or a LarpCity release's bin/dlss is found by itself)", True))
     else:
         rows.append(("Its setup", "done (its Proton folder is made)" if ready else
                      "not done yet: SYSTEM, Runner, Set up (once: its Proton folder and Microsoft's d3dcompiler_47)", ready))
@@ -2224,6 +2239,8 @@ def run_window() -> int:
 
         def runner_changed(self) -> None:
             self.show_runner()
+            if hasattr(self, "gdll_rows"):
+                self.show_gdlls()
             self.show_f10(again=True)
             self.fill_pc_rows()
             self.refresh()
@@ -2361,6 +2378,107 @@ def run_window() -> int:
             self.refresh()
             self.tick()
 
+        # Graphics DLLs (dlls.py): VODKA's list, downloaded for every runner that has none of its own.
+        def build_gdlls(self, v) -> None:
+            rows = group(v, "Graphics DLLs")
+            self.gdll_all = QPushButton("Get them")
+            self.gdll_all.setObjectName("ghost")
+            self.gdll_all.clicked.connect(lambda: self.gdll_get(self.gdll_suggested()))
+            self.gdll_line = label("", "rowdesc", True)
+            row = rows.add("For this PC's card", "Upscalers, frame generation and the like that the runners load from a "
+                           "folder: the ones for this card, not downloaded yet. Each from its maker's release, checked "
+                           f"by its SHA-256 (VODKA's list and pins). Kept in {DLLS_HOME}, used by every runner that "
+                           "has none of its own (LarpCity, VODKA); a runner's own wins, and so does a switch you set.",
+                           self.gdll_all)
+            row.layout().itemAt(0).layout().addWidget(self.gdll_line)
+            self.gdll_rows: dict[str, tuple[QPushButton, QLabel]] = {}
+            vendor = "nvidia" if nvidia_card() else "amd" if amd_card_memory_gb() > 0 else ""
+            order = sorted(dlls.PACKAGES, key=lambda p: (p.vendor not in ("", vendor), dlls.PACKAGES.index(p)))
+            for p in order:
+                b = QPushButton("Download")
+                b.setObjectName("ghost")
+                b.clicked.connect(lambda _c=False, p=p: self.gdll_clicked(p))
+                state = label("", "rowdesc", True)
+                note = p.detail + (f" ({p.size_note})" if p.size_note else "")
+                row = rows.add(p.title, note, b)
+                row.layout().itemAt(0).layout().addWidget(state)
+                self.gdll_rows[p.id] = (b, state)
+            self.gdll_busy = False
+            self.show_gdlls()
+
+        def gdll_suggested(self) -> list["dlls.Package"]:
+            """The packages for this card not there yet: NVIDIA's on an NVIDIA PC (DLSS, Ray Reconstruction,
+            Streamline), AMD's FSR on any; not the optional ones (Frame Warp, MFG-Unlocker, INT8, XeSS, SDL)."""
+            want = ["fsr"] + (["dlss", "dlss-rr", "streamline"] if nvidia_card() else [])
+            return [dlls.BY_ID[i] for i in want if dlls.status(DLLS_HOME, dlls.BY_ID[i]).state != "verified"]
+
+        def show_gdlls(self) -> None:
+            r = current_runner(self.s)
+            for p in dlls.PACKAGES:
+                b, state = self.gdll_rows[p.id]
+                st = dlls.status(DLLS_HOME, p)
+                text = {"verified": "Downloaded and checked.",
+                        "missing": "Not downloaded.",
+                        "changed": "Changed since it was downloaded (" + ", ".join(st.changed) + "): download it again."
+                        }[st.state]
+                if st.state == "verified" and p.env and not r.builtin and runner_has(r, p):
+                    text += f" {r.name} has its own, which it uses."
+                state.setText(text)
+                b.setText("Remove" if st.state == "verified" else "Download")
+                b.setEnabled(not self.gdll_busy)
+            self.gdll_all.setEnabled(not self.gdll_busy and bool(self.gdll_suggested()))
+            self.gdll_all.setText("Get them" if self.gdll_suggested() else "All there")
+
+        def gdll_clicked(self, p: "dlls.Package") -> None:
+            if dlls.status(DLLS_HOME, p).state == "verified":
+                dlls.remove(DLLS_HOME, p)
+                log(f"Graphics DLLs: {p.title} removed")
+                self.show_gdlls()
+            else:
+                self.gdll_get([p])
+
+        def gdll_get(self, packages: list) -> None:
+            if not packages or self.gdll_busy:
+                return
+            import threading
+            self.gdll_busy = True
+            box: dict = {"line": "Starting…", "done": [], "failed": []}
+
+            def say(what: str, n: int, total) -> None:
+                box["line"] = f"{what}: {n / 1e6:.1f}" + (f" of {total / 1e6:.1f} MB" if total else " MB")
+
+            def work() -> None:
+                for p in packages:
+                    box["line"] = f"{p.title}…"
+                    try:
+                        dlls.install(DLLS_HOME, p, say)
+                        box["done"].append(p.title)
+                    except Exception as e:  # noqa: BLE001 (said, and the next one is tried)
+                        box["failed"].append(f"{p.title}: {e}")
+
+            thread = threading.Thread(target=work, daemon=True)
+            thread.start()
+            timer = QTimer(self)
+
+            def poll() -> None:
+                self.gdll_line.setText(box["line"])
+                if thread.is_alive():
+                    return
+                timer.stop()
+                timer.deleteLater()
+                self.gdll_busy = False
+                for t in box["done"]:
+                    log(f"Graphics DLLs: {t} downloaded and checked")
+                for t in box["failed"]:
+                    log(f"Graphics DLLs: {t}")
+                self.gdll_line.setText(("Done: " + ", ".join(box["done"]) + "." if box["done"] else "")
+                                       + (" Not downloaded: " + "; ".join(box["failed"]) if box["failed"] else ""))
+                self.show_gdlls()
+
+            self.show_gdlls()
+            timer.timeout.connect(poll)
+            timer.start(150)
+
         def build_tools(self) -> None:
             area, v = page("Tools", "Preparation and files.")
             rows = group(v, "Steam")
@@ -2377,7 +2495,7 @@ def run_window() -> int:
             self.dlls_button = QPushButton("Get the DLLs")
             self.dlls_button.setObjectName("ghost")
             self.dlls_button.clicked.connect(self.setup_dlls)
-            rows.add("Microsoft's shader compiler and AMD FSR", "Needed: d3dcompiler_47.dll and dxil.dll, without which the "
+            rows.add("The built-in runner's DLLs", "Microsoft's shader compiler and AMD FSR, for AustralisVI's own build. Needed: d3dcompiler_47.dll and dxil.dll, without which the "
                      "world is black; and FSR's two DLLs. From Microsoft's and AMD's own releases, each checked by its "
                      "SHA-256; DLLs already there are kept. Downloads about 125 MB.", self.dlls_button)
             if APPIMAGE:
@@ -2402,6 +2520,7 @@ def run_window() -> int:
             rows.add("Clear caches", "For when something looks wrong after an update: deletes the game's pipelines and "
                      "streamed files and the driver's caches (asks first). Your saves and settings are kept. The next "
                      "start makes the pipelines again at the menu (some minutes).", self.clear_button)
+            self.build_gdlls(v)
             rows = group(v, "Files")
             b = QPushButton("Open")
             b.setObjectName("ghost")
